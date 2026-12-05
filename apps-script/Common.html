@@ -104,7 +104,9 @@
   }
 
   function urlWhatsApp(texto, numero) {
-    return 'https://wa.me/' + (numero ? String(numero).replace(/\D/g, '') : '') + '?text=' + encodeURIComponent(texto);
+    let n = numero ? String(numero).replace(/\D/g, '') : '';
+    if (n.length === 10 && n[0] === '3') n = '57' + n;
+    return 'https://wa.me/' + n + '?text=' + encodeURIComponent(texto);
   }
 
   function urlCorreo(para, asunto, cuerpo) {

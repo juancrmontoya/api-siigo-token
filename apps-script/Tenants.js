@@ -57,6 +57,8 @@ function configEmpresa_(emp, ss) {
   rows.forEach(r => { cfg[r.clave] = r.valor; });
   ['tarifaDomicilio', 'envioGratisDesde', 'pedidoMinimo', 'consecutivo'].forEach(k => { cfg[k] = num_(cfg[k]); });
   if (!/^#[0-9a-fA-F]{6}$/.test(String(cfg.colorPrimario))) cfg.colorPrimario = CONFIG_DEFECTO.colorPrimario;
+  cfg.logoUrl = urlImagen_(cfg.logoUrl);
+  cfg.whatsapp = telWa_(cfg.whatsapp);
   cache.put(key, JSON.stringify(cfg), 600);
   return cfg;
 }

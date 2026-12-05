@@ -3,7 +3,7 @@
  */
 
 function listarProductos_(ctx) {
-  return Db.all(ctx.ss, 'Productos').sort((a, b) => num_(a.orden) - num_(b.orden) || String(a.nombre).localeCompare(String(b.nombre)));
+  return Db.all(ctx.ss, 'Productos').map(p => Object.assign(p, { imagenUrl: urlImagen_(p.imagenUrl) })).sort((a, b) => num_(a.orden) - num_(b.orden) || String(a.nombre).localeCompare(String(b.nombre)));
 }
 
 function guardarProducto_(ctx, d) {
@@ -23,7 +23,7 @@ function guardarProducto_(ctx, d) {
     envioTipo: envioTipo,
     envioValor: envioValor,
     imagenId: str_(d.imagenId, 100),
-    imagenUrl: str_(d.imagenUrl, 500),
+    imagenUrl: urlImagen_(d.imagenUrl),
     activo: d.activo === 'NO' ? 'NO' : 'SI',
     disponible: d.disponible === 'NO' ? 'NO' : 'SI',
     orden: num_(d.orden),
@@ -94,7 +94,7 @@ function catalogoPublico_(emp) {
     .map(p => ({
       id: p.id, nombre: p.nombre, descripcion: p.descripcion, presentacion: p.presentacion, marca: p.marca,
       categoria: p.categoria, precio: num_(p.precio), envioTipo: p.envioTipo, envioValor: num_(p.envioValor),
-      imagenUrl: p.imagenUrl, disponible: p.disponible !== 'NO',
+      imagenUrl: urlImagen_(p.imagenUrl), disponible: p.disponible !== 'NO',
     }));
   const out = { negocio: negocio, productos: productos };
   try { cache.put(key, JSON.stringify(out), 600); } catch (e) { /* catálogo > 100KB: sin caché */ }

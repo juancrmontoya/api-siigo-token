@@ -137,6 +137,23 @@ function tokenCorto_(n) {
   return s;
 }
 
+/**
+ * Convierte enlaces de Google Drive (".../file/d/ID/view", "open?id=ID", "uc?id=ID")
+ * en un enlace directo de imagen. Otros enlaces se devuelven igual.
+ */
+function urlImagen_(u) {
+  u = str_(u, 500);
+  const m = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=\w+&)?id=|thumbnail\?id=)([\w-]{20,})/);
+  return m ? 'https://lh3.googleusercontent.com/d/' + m[1] + '=w800' : u;
+}
+
+/** Número de WhatsApp con indicativo: un celular colombiano de 10 dígitos recibe el 57. */
+function telWa_(t) {
+  let d = String(t || '').replace(/\D/g, '');
+  if (d.length === 10 && d[0] === '3') d = '57' + d;
+  return d;
+}
+
 function money_(v) {
   return '$' + Math.round(num_(v)).toLocaleString('es-CO').replace(/,/g, '.');
 }

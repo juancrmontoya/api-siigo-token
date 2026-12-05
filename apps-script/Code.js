@@ -114,7 +114,8 @@ const ADMIN_API = {
       'permitirDomicilio', 'direccionRecogida', 'tarifaDomicilio', 'envioGratisDesde', 'pedidoMinimo', 'notificarCambiosEstado', 'notificarNuevoPedido', 'terminos', 'prefijo'];
     const cambios = {};
     permitidas.forEach(k => { if (d[k] !== undefined) cambios[k] = typeof CONFIG_DEFECTO[k] === 'number' ? Math.max(0, num_(d[k])) : str_(d[k], 1500); });
-    if (cambios.whatsapp !== undefined) cambios.whatsapp = cambios.whatsapp.replace(/\D/g, '');
+    if (cambios.whatsapp !== undefined) cambios.whatsapp = telWa_(cambios.whatsapp);
+    if (cambios.logoUrl !== undefined) cambios.logoUrl = urlImagen_(cambios.logoUrl);
     if (cambios.colorPrimario !== undefined && !/^#[0-9a-fA-F]{6}$/.test(cambios.colorPrimario)) throw new Error('Color inválido.');
     if (cambios.emailNotificaciones && !esEmail_(cambios.emailNotificaciones)) throw new Error('Correo de notificaciones inválido.');
     if (cambios.prefijo !== undefined) cambios.prefijo = cambios.prefijo.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5) || 'P';

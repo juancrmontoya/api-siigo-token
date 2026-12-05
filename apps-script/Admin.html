@@ -439,7 +439,8 @@
       $('#t-config').innerHTML = '<div class="topbar"><h1>Configuración del negocio</h1></div><form class="card" id="fc">' +
         '<div class="grid g2"><div><label>Nombre del negocio</label><input name="nombreNegocio"></div><div><label>WhatsApp del negocio (con indicativo, ej. 573001234567)</label><input name="whatsapp"></div>' +
         '<div><label>Correo para notificaciones de pedidos</label><input name="emailNotificaciones" type="email"></div><div><label>Color de marca</label><input name="colorPrimario" type="color" style="height:40px"></div>' +
-        '<div><label>URL del logo</label><input name="logoUrl"></div><div><label>Prefijo del número de pedido</label><input name="prefijo" maxlength="5"></div></div>' +
+        '<div><label>Logo</label><div class="row"><img id="logo-prev" class="thumb" style="display:none"><input name="logoUrl" placeholder="URL de la imagen" class="grow" style="flex:1"></div>' +
+        '<input type="file" id="logo-file" accept="image/*" style="margin-top:6px"><div class="small muted">Sube la imagen o pega un enlace (sirven los enlaces de Google Drive compartidos).</div></div><div><label>Prefijo del número de pedido</label><input name="prefijo" maxlength="5"></div></div>' +
         '<label>Mensaje de bienvenida</label><input name="mensajeBienvenida" maxlength="200">' +
         '<h3 style="margin-top:20px">Entregas y envíos</h3><div class="grid g2">' +
         '<div><label>Permitir que el cliente recoja</label><select name="permitirRecoger"><option>SI</option><option>NO</option></select></div>' +
@@ -455,6 +456,19 @@
         '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn primary">Guardar configuración</button></div></form>';
       const f = $('#fc');
       Array.from(f.elements).forEach(el => { if (el.name && c[el.name] !== undefined) el.value = c[el.name]; });
+      const prevLogo = () => { const u = f.elements.logoUrl.value.trim(); $('#logo-prev').src = u; $('#logo-prev').style.display = u ? '' : 'none'; };
+      $('#logo-prev').onerror = () => { $('#logo-prev').style.display = 'none'; };
+      f.elements.logoUrl.oninput = prevLogo; prevLogo();
+      $('#logo-file').onchange = async e => {
+        const file = e.target.files[0]; if (!file) return;
+        try {
+          toast('Subiendo logo…');
+          const img = await leerImagen(file, 600);
+          const r = await api('subirImagen', { base64: img.base64, mime: img.mime });
+          f.elements.logoUrl.value = r.imagenUrl; prevLogo();
+          toast('Logo cargado. Haz clic en "Guardar configuración".', 'ok');
+        } catch (err) { toast(err.message, 'err'); }
+      };
       f.onsubmit = async e => {
         e.preventDefault();
         try { CUENTA.config = await api('guardarConfig', Object.fromEntries(new FormData(f).entries())); toast('Configuración guardada', 'ok'); iniciar(); }

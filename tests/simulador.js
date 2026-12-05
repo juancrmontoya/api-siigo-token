@@ -245,6 +245,12 @@ test('roles: operador no puede editar productos', () => {
   throws(() => ctx.apiAdmin(t2, 'guardarProducto', { nombre: 'x', precio: 1 }), /administrador/);
   assert.ok(ctx.apiAdmin(t2, 'listarPedidos', {}).total > 0);
 });
+test('logo de Google Drive y WhatsApp sin indicativo se normalizan', () => {
+  admin('guardarConfig', { logoUrl: 'https://drive.google.com/file/d/1a1JJTjL8qYxcqGkVmGmApB_vIzATFs1P/view?usp=sharing', whatsapp: '3237991691' });
+  const neg = pub('catalogo', { slug: 'demo' }).negocio;
+  assert.equal(neg.logoUrl, 'https://lh3.googleusercontent.com/d/1a1JJTjL8qYxcqGkVmGmApB_vIzATFs1P=w800');
+  assert.equal(neg.whatsapp, '573237991691');
+});
 test('sesión inválida', () => throws(() => ctx.apiAdmin('xxx', 'resumen', {}), /SESION_EXPIRADA/));
 
 console.log('\n' + ok + ' pruebas OK' + (process.exitCode ? ' (hay fallos)' : ''));

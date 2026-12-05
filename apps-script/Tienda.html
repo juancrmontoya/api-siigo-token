@@ -159,6 +159,7 @@
     /* ---------- Encabezado ---------- */
     $('#negocio').textContent = NEG.nombreNegocio;
     $('#bienvenida').textContent = NEG.mensajeBienvenida || '';
+    $('#logo').onerror = () => $('#logo').classList.add('hidden');
     if (NEG.logoUrl) { $('#logo').src = NEG.logoUrl; $('#logo').classList.remove('hidden'); }
 
     /* ---------- Navegación ---------- */
