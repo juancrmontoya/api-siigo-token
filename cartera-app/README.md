@@ -27,6 +27,11 @@ Tras 6 intentos fallidos el ingreso se bloquea 10 minutos. El servidor valida el
 La agencia y la fecha de corte se detectan del encabezado. Si vuelve a cargar la misma agencia con la misma fecha de corte,
 los datos anteriores se reemplazan.
 
+## Rangos de edad
+
+Columnas de FENIX → etiquetas en la app: Por vencer · 30 días = **1–30** · 60 días = **31–60** · 90 días = **61–90** · 120 días = **más de 90**.
+Filtro **> 60 días** = columnas 90 + 120 · filtro **> 90 días** = columna 120.
+
 ## Instalación (una sola vez)
 
 1. Entre a <https://script.google.com> y cree un **Proyecto nuevo** (*Informe de Cartera*).

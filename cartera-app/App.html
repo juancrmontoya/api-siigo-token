@@ -12,16 +12,16 @@ var AGENCIAS = [
 ];
 var BUCKETS = [
   { k: 'pv', nombre: 'Por vencer', color: '#84b9f3' },
-  { k: 'd30', nombre: '30 días', color: '#519ced' },
-  { k: 'd60', nombre: '60 días', color: '#2370cd' },
-  { k: 'd90', nombre: '90 días', color: '#1757ac' },
-  { k: 'd120', nombre: '120 días', color: '#0e3d7e' }
+  { k: 'd30', nombre: '1–30 días', color: '#519ced' },
+  { k: 'd60', nombre: '31–60 días', color: '#2370cd' },
+  { k: 'd90', nombre: '61–90 días', color: '#1757ac' },
+  { k: 'd120', nombre: 'Más de 90 días', color: '#0e3d7e' }
 ];
 var EDADES = {
   all: { nombre: 'Toda la cartera', keys: ['pv', 'd30', 'd60', 'd90', 'd120'] },
-  venc: { nombre: 'Cartera vencida (30 a 120 días)', keys: ['d30', 'd60', 'd90', 'd120'] },
-  '90': { nombre: 'Cartera ≥ 90 días (90 + 120 días)', keys: ['d90', 'd120'] },
-  '120': { nombre: 'Cartera a 120 días', keys: ['d120'] }
+  venc: { nombre: 'Cartera vencida (1 a más de 90 días)', keys: ['d30', 'd60', 'd90', 'd120'] },
+  '60': { nombre: 'Cartera > 60 días (61–90 + más de 90)', keys: ['d90', 'd120'] },
+  '90': { nombre: 'Cartera > 90 días', keys: ['d120'] }
 };
 var MUTED = '#dde2ea';
 
@@ -186,7 +186,7 @@ function sumar(rows) {
   var t = { pv: 0, d30: 0, d60: 0, d90: 0, d120: 0, tot: 0 };
   rows.forEach(function (r) { t.pv += r.pv; t.d30 += r.d30; t.d60 += r.d60; t.d90 += r.d90; t.d120 += r.d120; t.tot += r.tot; });
   Object.keys(t).forEach(function (k) { t[k] = r2(t[k]); });
-  t.venc = r2(t.d30 + t.d60 + t.d90 + t.d120); t.m90 = r2(t.d90 + t.d120);
+  t.venc = r2(t.d30 + t.d60 + t.d90 + t.d120); t.m60 = r2(t.d90 + t.d120); t.m90 = t.d120;
   return t;
 }
 
@@ -203,7 +203,7 @@ function consolidar(rows) {
 
 function riesgo(r) {
   if (r.tot <= 0) return { cls: '', txt: 'Saldo a favor', nivel: 0 };
-  var r90 = (r.d90 + r.d120) / r.tot, rv = (r.d30 + r.d60 + r.d90 + r.d120) / r.tot;
+  var r90 = r.d120 / r.tot, rv = (r.d30 + r.d60 + r.d90 + r.d120) / r.tot;
   if (r90 >= 0.5) return { cls: 'critical', txt: 'Crítico', nivel: 4 };
   if (r90 >= 0.2) return { cls: 'serious', txt: 'Alto', nivel: 3 };
   if (rv >= 0.5) return { cls: 'warning', txt: 'Moderado', nivel: 2 };
@@ -270,7 +270,7 @@ function renderKpis(base, fe, t) {
       for (var i = 0; i < 6; i++) ant[i] += d.anterior[ag][i];
     });
   }
-  var antTot = ant ? ant[5] : null, antVenc = ant ? ant[1] + ant[2] + ant[3] + ant[4] : null, antM90 = ant ? ant[3] + ant[4] : null;
+  var antTot = ant ? ant[5] : null, antVenc = ant ? ant[1] + ant[2] + ant[3] + ant[4] : null, antM60 = ant ? ant[3] + ant[4] : null, antM90 = ant ? ant[4] : null;
   var favor = base.filter(function (r) { return r.tot < 0; });
   var favorV = favor.reduce(function (s, r) { return s + r.tot; }, 0);
   var cons = consolidar(base);
@@ -278,7 +278,7 @@ function renderKpis(base, fe, t) {
   var pos = cons.filter(function (c) { return c.tot > 0; }).sort(function (a, b) { return b.tot - a.tot; });
   var posTot = pos.reduce(function (s, c) { return s + c.tot; }, 0);
   var top10 = pos.slice(0, 10).reduce(function (s, c) { return s + c.tot; }, 0);
-  var morosos90 = cons.filter(function (c) { return c.d90 + c.d120 > 1000; }).length;
+  var morosos90 = cons.filter(function (c) { return c.d120 > 1000; }).length;
   var antTxt = d.anteriorCorte && !S.f.q ? 'vs ' + fechaTxt(d.anteriorCorte) : '';
 
   function tile(cls, l, v, s, barPct) {
@@ -290,8 +290,8 @@ function renderKpis(base, fe, t) {
   h += tile(hc('all'), 'Cartera total', fmtM(t.tot), fmt(t.tot) + deltaHtml(t.tot, antTot, true) + (antTxt ? ' <span class="small">' + antTxt + '</span>' : ''), null);
   h += tile('', 'Por vencer (corriente)', fmtM(t.pv), fmtP(pct(t.pv, t.tot)) + ' de la cartera', pct(t.pv, t.tot));
   h += tile(hc('venc'), 'Cartera vencida · índice de morosidad', fmtM(t.venc), fmtP(pct(t.venc, t.tot)) + ' de la cartera' + deltaHtml(t.venc, antVenc, true), pct(t.venc, t.tot));
-  h += tile(hc('90'), 'Cartera ≥ 90 días', fmtM(t.m90), fmtP(pct(t.m90, t.tot)) + ' · ' + morosos90 + ' clientes' + deltaHtml(t.m90, antM90, true), pct(t.m90, t.tot));
-  h += tile(hc('120'), 'Cartera a 120 días', fmtM(t.d120), fmtP(pct(t.d120, t.tot)) + ' de la cartera', pct(t.d120, t.tot));
+  h += tile(hc('60'), 'Cartera > 60 días', fmtM(t.m60), fmtP(pct(t.m60, t.tot)) + ' de la cartera' + deltaHtml(t.m60, antM60, true), pct(t.m60, t.tot));
+  h += tile(hc('90'), 'Cartera > 90 días', fmtM(t.m90), fmtP(pct(t.m90, t.tot)) + ' · ' + morosos90 + ' clientes' + deltaHtml(t.m90, antM90, true), pct(t.m90, t.tot));
   h += tile('', 'Saldos a favor de clientes', fmtM(favorV), favor.length + ' registros con saldo crédito', null);
   h += tile('', 'Clientes con saldo', NF0.format(clientes), NF0.format(base.length) + ' registros (NIT + agencia)', null);
   h += tile('', 'Concentración top 10', fmtP(pct(top10, posTot)), 'de la cartera deudora (' + fmtM(top10) + ')', pct(top10, posTot));
@@ -369,7 +369,7 @@ function chartAgencias(base, ags) {
       }) },
     options: {
       indexAxis: 'y',
-      scales: { x: { stacked: true, grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney } }, y: { stacked: true, grid: { display: false } } },
+      scales: { x: { stacked: true, grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney, maxRotation: 0, maxTicksLimit: 6 } }, y: { stacked: true, grid: { display: false } } },
       interaction: { mode: 'nearest', axis: 'y', intersect: true },
       plugins: { tooltip: { callbacks: {
         label: function (c) { var tt = porAg[c.dataIndex].tot; return ' ' + c.dataset.label + ': ' + fmt(c.raw) + ' (' + fmtP(pct(c.raw, tt)) + ')'; },
@@ -401,7 +401,7 @@ function chartTop(top) {
       datasets: [{ data: top.map(function (c) { return r2(c.valor); }), backgroundColor: '#1757ac', borderRadius: 4, borderSkipped: 'start', maxBarThickness: 20 }] },
     options: {
       indexAxis: 'y', layout: { padding: { right: 120 } },
-      scales: { x: { grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney } }, y: { grid: { display: false } } },
+      scales: { x: { grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney, maxRotation: 0, maxTicksLimit: 6 } }, y: { grid: { display: false } } },
       plugins: {
         tooltip: { callbacks: { title: function (it) { var c = top[it[0].dataIndex]; return c.nom + ' · NIT ' + c.nit; },
           label: function (c) { var x = top[c.dataIndex]; return [' ' + fmt(c.raw) + ' · ' + fmtP(pct(c.raw, tot)) + ' del filtro', ' Agencias: ' + x.agencias.map(agNombre).join(', ')]; } } },
@@ -426,18 +426,18 @@ function renderMatriz(base, ags) {
   var sel = EDADES[S.f.edad].keys;
   var h = '<thead><tr><th>Agencia</th>' + BUCKETS.map(function (b) {
     return '<th class="num" style="' + (sel.indexOf(b.k) < 0 ? 'opacity:.45' : '') + '">' + b.nombre + '</th>';
-  }).join('') + '<th class="num">Total</th><th class="num">% vencida</th><th class="num">% ≥ 90 días</th><th class="num">% del total</th><th>Riesgo</th></tr></thead><tbody>';
+  }).join('') + '<th class="num">Total</th><th class="num">% vencida</th><th class="num">% > 60 días</th><th class="num">% > 90 días</th><th class="num">% del total</th><th>Riesgo</th></tr></thead><tbody>';
   var tg = sumar(base);
   ags.forEach(function (a) {
     var t = sumar(base.filter(function (r) { return r.ag === a.codigo; }));
-    h += '<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + a.color + ';margin-right:6px"></i><b>' + a.nombre + '</b></td>' +
+    h += '<tr><td style="white-space:nowrap"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + a.color + ';margin-right:6px"></i><b>' + a.nombre + '</b></td>' +
       BUCKETS.map(function (b) { return celdaPct(t[b.k], t.tot); }).join('') +
-      '<td class="num"><b>' + fmt(t.tot) + '</b></td><td class="num">' + fmtP(pct(t.venc, t.tot)) + '</td><td class="num">' + fmtP(pct(t.m90, t.tot)) +
+      '<td class="num"><b>' + fmt(t.tot) + '</b></td><td class="num">' + fmtP(pct(t.venc, t.tot)) + '</td><td class="num">' + fmtP(pct(t.m60, t.tot)) + '</td><td class="num">' + fmtP(pct(t.m90, t.tot)) +
       '</td><td class="num">' + fmtP(pct(t.tot, tg.tot)) + '</td><td>' + stHtml(riesgo(t)) + '</td></tr>';
   });
   h += '</tbody><tfoot><tr><td>Total</td>' + BUCKETS.map(function (b) {
     return '<td class="num">' + fmt(tg[b.k]) + '<span class="pct">' + fmtP(pct(tg[b.k], tg.tot)) + '</span></td>';
-  }).join('') + '<td class="num">' + fmt(tg.tot) + '</td><td class="num">' + fmtP(pct(tg.venc, tg.tot)) + '</td><td class="num">' + fmtP(pct(tg.m90, tg.tot)) +
+  }).join('') + '<td class="num">' + fmt(tg.tot) + '</td><td class="num">' + fmtP(pct(tg.venc, tg.tot)) + '</td><td class="num">' + fmtP(pct(tg.m60, tg.tot)) + '</td><td class="num">' + fmtP(pct(tg.m90, tg.tot)) +
     '</td><td class="num">100,0%</td><td>' + stHtml(riesgo(tg)) + '</td></tr></tfoot>';
   $('tblMatriz').innerHTML = h;
 }
@@ -464,17 +464,17 @@ function renderInsights(base, fe, t, ags, cons) {
   var col = { critical: '#dc3c3d', serious: '#f18a59', warning: '#fbb315', good: '#0aac23', info: '#1757ac' };
   var ic = { critical: '!', serious: '!', warning: '•', good: '✓', info: 'i' };
 
-  var pv = pct(t.venc, t.tot), p90 = pct(t.m90, t.tot), p120 = pct(t.d120, t.tot);
+  var pv = pct(t.venc, t.tot), p90 = pct(t.m90, t.tot), p60 = pct(t.m60, t.tot);
   add(p90 >= 30 ? 'critical' : p90 >= 15 ? 'serious' : pv >= 40 ? 'warning' : 'good',
-    'El <b>' + fmtP(pv) + '</b> de la cartera está vencida (' + fmtM(t.venc) + '). La cartera de <b>90 días o más</b> asciende a <b>' + fmtM(t.m90) +
-    '</b> (' + fmtP(p90) + '), de la cual ' + fmtM(t.d120) + ' (' + fmtP(p120) + ') está en el rango de 120 días.');
+    'El <b>' + fmtP(pv) + '</b> de la cartera está vencida (' + fmtM(t.venc) + '). La cartera de <b>más de 90 días</b> asciende a <b>' + fmtM(t.m90) +
+    '</b> (' + fmtP(p90) + ') y la de más de 60 días a ' + fmtM(t.m60) + ' (' + fmtP(p60) + ').');
 
   if (ags.length > 1) {
     var peor = ags.map(function (a) { var x = sumar(base.filter(function (r) { return r.ag === a.codigo; })); return { a: a, p: pct(x.m90, x.tot), v: x.m90, t: x.tot }; })
       .filter(function (x) { return x.t > 0; }).sort(function (a, b) { return b.p - a.p; });
     if (peor.length) {
       var mejor = peor[peor.length - 1];
-      add(peor[0].p >= 30 ? 'serious' : 'warning', 'Mayor deterioro: <b>' + peor[0].a.nombre + '</b>, con ' + fmtP(peor[0].p) + ' de su cartera a 90 días o más (' + fmtM(peor[0].v) +
+      add(peor[0].p >= 30 ? 'serious' : 'warning', 'Mayor deterioro: <b>' + peor[0].a.nombre + '</b>, con ' + fmtP(peor[0].p) + ' de su cartera a más de 90 días (' + fmtM(peor[0].v) +
         '). La agencia con mejor calidad de cartera es <b>' + mejor.a.nombre + '</b> (' + fmtP(mejor.p) + ').');
     }
     var mayor = ags.map(function (a) { return { a: a, v: sumar(base.filter(function (r) { return r.ag === a.codigo; })).tot }; }).sort(function (a, b) { return b.v - a.v; })[0];
@@ -491,9 +491,9 @@ function renderInsights(base, fe, t, ags, cons) {
     var multi = cons.filter(function (c) { return c.agencias.length > 1; });
     if (multi.length && ags.length > 1) add('info', '<b>' + multi.length + '</b> clientes tienen saldo en más de una agencia; el principal es <b>' + esc(multi[0].nom) +
       '</b> (' + multi[0].agencias.map(agNombre).join(', ') + '). Conviene gestionarlos con un solo responsable de cobro.');
-    var crit = cons.filter(function (c) { return riesgo(c).nivel === 4 && c.d90 + c.d120 >= 1e6; });
-    if (crit.length) add('critical', '<b>' + crit.length + '</b> clientes tienen más de la mitad de su saldo a 90 días o más (' +
-      fmtM(crit.reduce(function (s, c) { return s + c.d90 + c.d120; }, 0)) + '). Priorizar cobro prejurídico y evaluar el deterioro de cartera según el marco NIIF aplicable.');
+    var crit = cons.filter(function (c) { return riesgo(c).nivel === 4 && c.d120 >= 1e6; });
+    if (crit.length) add('critical', '<b>' + crit.length + '</b> clientes tienen más de la mitad de su saldo a más de 90 días (' +
+      fmtM(crit.reduce(function (s, c) { return s + c.d120; }, 0)) + '). Priorizar cobro prejurídico y evaluar el deterioro de cartera según el marco NIIF aplicable.');
   }
 
   var favor = base.filter(function (r) { return r.tot < 0; });
@@ -508,23 +508,23 @@ function renderInsights(base, fe, t, ags, cons) {
   var d = S.data;
   if (d.anteriorCorte && !S.f.q) {
     var ant = 0, ant90 = 0;
-    Object.keys(d.anterior).forEach(function (ag) { if (S.f.ag !== 'ALL' && ag !== S.f.ag) return; ant += d.anterior[ag][5]; ant90 += d.anterior[ag][3] + d.anterior[ag][4]; });
+    Object.keys(d.anterior).forEach(function (ag) { if (S.f.ag !== 'ALL' && ag !== S.f.ag) return; ant += d.anterior[ag][5]; ant90 += d.anterior[ag][4]; });
     if (ant) add(t.m90 > ant90 ? 'serious' : 'good', 'Frente al corte del ' + fechaTxt(d.anteriorCorte) + ', la cartera total ' + (t.tot >= ant ? 'aumentó' : 'disminuyó') + ' ' +
-      fmtP(Math.abs(pct(t.tot - ant, ant))) + ' y la cartera ≥ 90 días ' + (t.m90 >= ant90 ? 'aumentó' : 'disminuyó') + ' ' + fmtM(Math.abs(t.m90 - ant90)) + '.');
+      fmtP(Math.abs(pct(t.tot - ant, ant))) + ' y la cartera de más de 90 días ' + (t.m90 >= ant90 ? 'aumentó' : 'disminuyó') + ' ' + fmtM(Math.abs(t.m90 - ant90)) + '.');
   }
 
   $('insights').innerHTML = L.map(function (x) {
     return '<li><span class="ic" style="background:' + col[x.nivel] + '">' + ic[x.nivel] + '</span><span>' + x.txt + '</span></li>';
   }).join('');
-  $('footNote').textContent = 'Fuente: FENIX 2.1 · reporte Cartera Vencida. Rangos según el software: Por vencer, 30, 60, 90 y 120 días. ' +
-    'Riesgo por cliente: Crítico ≥ 50% del saldo a 90+ días · Alto ≥ 20% · Moderado: ≥ 50% vencido · Bajo: el resto. Generado: ' + new Date().toLocaleString('es-CO') + '.';
+  $('footNote').textContent = 'Fuente: FENIX 2.1 · reporte Cartera Vencida. Columnas de FENIX: 30 días = 1–30, 60 días = 31–60, 90 días = 61–90, 120 días = más de 90. ' +
+    'Riesgo por cliente: Crítico ≥ 50% del saldo a más de 90 días · Alto ≥ 20% · Moderado: ≥ 50% vencido · Bajo: el resto. Generado: ' + new Date().toLocaleString('es-CO') + '.';
 }
 
 /* ------------------------------------------------------------ detalle */
 var DET_COLS = [
   { k: 'ag', t: 'Agencia', fmt: agNombre }, { k: 'nit', t: 'NIT' }, { k: 'suc', t: 'Suc/DV' }, { k: 'nom', t: 'Cliente' },
-  { k: 'pv', t: 'Por vencer', n: 1 }, { k: 'd30', t: '30 días', n: 1 }, { k: 'd60', t: '60 días', n: 1 }, { k: 'd90', t: '90 días', n: 1 },
-  { k: 'd120', t: '120 días', n: 1 }, { k: 'tot', t: 'Total', n: 1 }, { k: 'valor', t: 'Valor filtro', n: 1 }, { k: 'riesgo', t: 'Riesgo' }
+  { k: 'pv', t: 'Por vencer', n: 1 }, { k: 'd30', t: '1–30 días', n: 1 }, { k: 'd60', t: '31–60 días', n: 1 }, { k: 'd90', t: '61–90 días', n: 1 },
+  { k: 'd120', t: 'Más de 90 días', n: 1 }, { k: 'tot', t: 'Total', n: 1 }, { k: 'valor', t: 'Valor filtro', n: 1 }, { k: 'riesgo', t: 'Riesgo' }
 ];
 function filasDetalle() {
   var fe = filasEdad(filasBase());
@@ -599,9 +599,9 @@ function encabezadoXlsx(titulo) {
     ['Filtro de edad: ' + EDADES[S.f.edad].nombre + (S.f.favor ? '' : ' (sin saldos a favor)') + (S.f.q ? ' · búsqueda: ' + S.f.q : '')],
     ['Fuente: FENIX 2.1 · Generado: ' + new Date().toLocaleString('es-CO')], []];
 }
-var COLS_X = ['Agencia', 'NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', 'Vencida', '≥ 90 días', 'Riesgo'];
+var COLS_X = ['Agencia', 'NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '1–30 días', '31–60 días', '61–90 días', 'Más de 90 días', 'Total', 'Vencida', '> 60 días', '> 90 días', 'Riesgo'];
 function filaX(r) {
-  return [agNombre(r.ag), r.nit, r.base, r.suc, r.nom, r.pv, r.d30, r.d60, r.d90, r.d120, r.tot, r2(r.d30 + r.d60 + r.d90 + r.d120), r2(r.d90 + r.d120), riesgo(r).txt];
+  return [agNombre(r.ag), r.nit, r.base, r.suc, r.nom, r.pv, r.d30, r.d60, r.d90, r.d120, r.tot, r2(r.d30 + r.d60 + r.d90 + r.d120), r2(r.d90 + r.d120), r.d120, riesgo(r).txt];
 }
 function exportarExcel() {
   if (!S.data || !S.data.rows.length) { toast('No hay datos para exportar.'); return; }
@@ -609,19 +609,19 @@ function exportarExcel() {
   var W = [14, 14, 13, 8, 38, 16, 16, 16, 16, 16, 17, 16, 16, 12];
 
   var res = encabezadoXlsx('Informe de Cartera por Edades · Resumen');
-  res.push(['Agencia', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', '% vencida', '% ≥ 90 días', '% del total']);
+  res.push(['Agencia', 'Por vencer', '1–30 días', '31–60 días', '61–90 días', 'Más de 90 días', 'Total', '% vencida', '% > 60 días', '% > 90 días', '% del total']);
   var tg = sumar(base);
   ags.forEach(function (a) {
     var t = sumar(base.filter(function (r) { return r.ag === a.codigo; }));
-    res.push([a.nombre, t.pv, t.d30, t.d60, t.d90, t.d120, t.tot, t.tot ? t.venc / t.tot : 0, t.tot ? t.m90 / t.tot : 0, tg.tot ? t.tot / tg.tot : 0]);
+    res.push([a.nombre, t.pv, t.d30, t.d60, t.d90, t.d120, t.tot, t.tot ? t.venc / t.tot : 0, t.tot ? t.m60 / t.tot : 0, t.tot ? t.m90 / t.tot : 0, tg.tot ? t.tot / tg.tot : 0]);
   });
-  res.push(['TOTAL', tg.pv, tg.d30, tg.d60, tg.d90, tg.d120, tg.tot, tg.tot ? tg.venc / tg.tot : 0, tg.tot ? tg.m90 / tg.tot : 0, 1]);
+  res.push(['TOTAL', tg.pv, tg.d30, tg.d60, tg.d90, tg.d120, tg.tot, tg.tot ? tg.venc / tg.tot : 0, tg.tot ? tg.m60 / tg.tot : 0, tg.tot ? tg.m90 / tg.tot : 0, 1]);
   res.push([]); res.push(['Participación por edad']);
   BUCKETS.forEach(function (b) { res.push([b.nombre, tg[b.k], tg.tot ? tg[b.k] / tg.tot : 0]); });
   var wsR = hojaXlsx(res, [26, 17, 17, 17, 17, 17, 18, 11, 11, 11]);
   // porcentajes explícitos
   for (var R = 9; R < res.length; R++) {
-    [7, 8, 9].forEach(function (C) { var c = wsR[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n' && R <= 9 + ags.length + 1) c.z = '0.0%'; });
+    [7, 8, 9, 10].forEach(function (C) { var c = wsR[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n' && R <= 9 + ags.length + 1) c.z = '0.0%'; });
     var c2 = wsR[XLSX.utils.encode_cell({ r: R, c: 2 })]; if (c2 && R > 9 + ags.length + 2) c2.z = '0.0%';
   }
   XLSX.utils.book_append_sheet(wb, wsR, 'Resumen');
@@ -629,12 +629,12 @@ function exportarExcel() {
   var det = encabezadoXlsx('Detalle de cartera por cliente (' + EDADES[S.f.edad].nombre + ')');
   det.push(COLS_X);
   fe.slice().sort(function (a, b) { return a.ag.localeCompare(b.ag) || a.nom.localeCompare(b.nom); }).forEach(function (r) { det.push(filaX(r)); });
-  var tf = sumar(fe); det.push(['TOTAL', '', '', '', '', tf.pv, tf.d30, tf.d60, tf.d90, tf.d120, tf.tot, tf.venc, tf.m90, '']);
+  var tf = sumar(fe); det.push(['TOTAL', '', '', '', '', tf.pv, tf.d30, tf.d60, tf.d90, tf.d120, tf.tot, tf.venc, tf.m60, tf.m90, '']);
   XLSX.utils.book_append_sheet(wb, hojaXlsx(det, W), 'Detalle');
 
   var cons = consolidar(fe).map(function (c) { c.valor = valorDe(c); return c; }).sort(function (a, b) { return b.valor - a.valor; });
   var porNit = encabezadoXlsx('Cartera consolidada por NIT');
-  porNit.push(['NIT', 'Cliente', 'Agencias', 'Registros', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', 'Valor filtro', 'Riesgo']);
+  porNit.push(['NIT', 'Cliente', 'Agencias', 'Registros', 'Por vencer', '1–30 días', '31–60 días', '61–90 días', 'Más de 90 días', 'Total', 'Valor filtro', 'Riesgo']);
   cons.forEach(function (c) { porNit.push([c.nit, c.nom, c.agencias.map(agNombre).join(', '), c.n, c.pv, c.d30, c.d60, c.d90, c.d120, r2(c.tot), r2(c.valor), riesgo(c).txt]); });
   XLSX.utils.book_append_sheet(wb, hojaXlsx(porNit, [14, 38, 26, 9, 16, 16, 16, 16, 16, 17, 17, 12]), 'Por NIT');
 
@@ -749,7 +749,7 @@ function renderUploads() {
       '<span>' + u.descartadas + ' líneas eliminadas (encabezados, vacías, totales)</span><span>Columnas vacías eliminadas: Cu, CO, Fecha, Vencim.</span>' +
       (u.alertas.length ? '<span class="st warning">' + u.alertas.length + ' alertas</span>' : '') + '</div>' +
       (u.alertas.length ? '<details class="small"><summary>Ver alertas</summary><ul>' + u.alertas.slice(0, 50).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></details>' : '') +
-      '<div class="tbl-wrap" style="margin:8px 0"><table class="tbl"><thead><tr><th>NIT</th><th>Suc/DV</th><th>Cliente</th><th class="num">Por vencer</th><th class="num">30 días</th><th class="num">60 días</th><th class="num">90 días</th><th class="num">120 días</th><th class="num">Total</th></tr></thead><tbody>' +
+      '<div class="tbl-wrap" style="margin:8px 0"><table class="tbl"><thead><tr><th>NIT</th><th>Suc/DV</th><th>Cliente</th><th class="num">Por vencer</th><th class="num">1–30 días</th><th class="num">31–60 días</th><th class="num">61–90 días</th><th class="num">Más de 90 días</th><th class="num">Total</th></tr></thead><tbody>' +
       prev + '</tbody><tfoot><tr><td colspan="3">Total calculado (' + u.filas.length + ' filas)</td>' + u.totalesCalc.map(function (v) { return '<td class="num">' + fmt(v) + '</td>'; }).join('') + '</tr>' +
       (u.totalesPdf ? '<tr><td colspan="3">Total según PDF</td>' + u.totalesPdf.map(function (v) { return '<td class="num">' + fmt(v) + '</td>'; }).join('') + '</tr>' : '') + '</tfoot></table></div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
@@ -793,7 +793,7 @@ function guardarUno(u) {
 
 function excelCarga(u) {
   var aoa = [[EMPRESA], ['Cartera ' + agNombre(u.agencia) + ' · Corte ' + (u.fechaCorte || '') + ' · Archivo ' + u.archivo], ['Contadora: ' + CONTADORA + ' · Fuente: FENIX 2.1'], [],
-    ['NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total']];
+    ['NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '1–30 días', '31–60 días', '61–90 días', 'Más de 90 días', 'Total']];
   u.filas.forEach(function (x) { aoa.push([x.nit, x.nitBase, x.sucursal, x.nombre, x.porVencer, x.d30, x.d60, x.d90, x.d120, x.total]); });
   aoa.push(['TOTAL', '', '', ''].concat(u.totalesCalc));
   var wb = XLSX.utils.book_new();
