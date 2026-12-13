@@ -1,0 +1,841 @@
+<script>
+/* =====================================================================
+ * Informe de Cartera · cliente (dashboard, detalle, carga, exportaciones)
+ * ===================================================================== */
+var EMPRESA = 'CONSORCIO ANTIOQUEÑO DEL ORIENTE';
+var CONTADORA = 'Mercedes Uribe Reyes';
+var AGENCIAS = [
+  { codigo: 'BUCARAMANGA', nombre: 'Bucaramanga', color: '#257de0' },
+  { codigo: 'CUCUTA', nombre: 'Cúcuta', color: '#f47230' },
+  { codigo: 'CASANARE', nombre: 'Casanare', color: '#00b894' },
+  { codigo: 'NEIVA', nombre: 'Neiva', color: '#f2a600' }
+];
+var BUCKETS = [
+  { k: 'pv', nombre: 'Por vencer', color: '#84b9f3' },
+  { k: 'd30', nombre: '30 días', color: '#519ced' },
+  { k: 'd60', nombre: '60 días', color: '#2370cd' },
+  { k: 'd90', nombre: '90 días', color: '#1757ac' },
+  { k: 'd120', nombre: '120 días', color: '#0e3d7e' }
+];
+var EDADES = {
+  all: { nombre: 'Toda la cartera', keys: ['pv', 'd30', 'd60', 'd90', 'd120'] },
+  venc: { nombre: 'Cartera vencida (30 a 120 días)', keys: ['d30', 'd60', 'd90', 'd120'] },
+  '90': { nombre: 'Cartera ≥ 90 días (90 + 120 días)', keys: ['d90', 'd120'] },
+  '120': { nombre: 'Cartera a 120 días', keys: ['d120'] }
+};
+var MUTED = '#dde2ea';
+
+var S = {
+  token: null, rol: null, data: null,
+  f: { ag: 'ALL', edad: 'all', q: '', favor: true },
+  det: { sort: 'valor', dir: -1, page: 0, vista: 'reg', size: 100 },
+  charts: {}, uploads: []
+};
+
+/* ------------------------------------------------------------ utilidades */
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+var NF0 = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 0 });
+var NF1 = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+var NF2 = new Intl.NumberFormat('es-CO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fmt(n) { n = Math.round(n || 0); return (n < 0 ? '-$ ' : '$ ') + NF0.format(Math.abs(n)); }
+function fmtM(n) {
+  var a = Math.abs(n || 0), s = n < 0 ? '-$ ' : '$ ';
+  if (a >= 1e9) return s + NF2.format(a / 1e9) + ' mil M';
+  if (a >= 1e6) return s + NF1.format(a / 1e6) + ' M';
+  return fmt(n);
+}
+function pct(a, b) { return b ? (a / b) * 100 : 0; }
+function fmtP(p) { return NF1.format(p) + '%'; }
+function fechaTxt(iso) { var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/); return m ? m[3] + '/' + m[2] + '/' + m[1] : (iso || '—'); }
+function agNombre(c) { for (var i = 0; i < AGENCIAS.length; i++) if (AGENCIAS[i].codigo === c) return AGENCIAS[i].nombre; return c; }
+function agColor(c) { for (var i = 0; i < AGENCIAS.length; i++) if (AGENCIAS[i].codigo === c) return AGENCIAS[i].color; return '#999'; }
+function r2(n) { return Math.round(n * 100) / 100; }
+
+function call(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function (res, rej) {
+    google.script.run.withSuccessHandler(res).withFailureHandler(function (e) {
+      var msg = (e && e.message) || String(e);
+      if (msg.indexOf('SESION_EXPIRADA') >= 0) { salir(true); rej(new Error('Su sesión expiró. Ingrese de nuevo.')); return; }
+      rej(new Error(msg));
+    })[fn].apply(null, args);
+  });
+}
+function toast(msg, ms) {
+  var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, ms || 4000);
+}
+function busy(on, txt) { $('overlayTxt').textContent = txt || 'Procesando…'; $('overlay').classList.toggle('hidden', !on); }
+function store(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return null; } }
+
+/* ------------------------------------------------------------ sesión */
+$('loginForm').addEventListener('submit', function (ev) {
+  ev.preventDefault();
+  var pin = $('pin').value.trim();
+  $('loginErr').textContent = '';
+  if (!/^\d{4,8}$/.test(pin)) { $('loginErr').textContent = 'Ingrese su PIN (4 a 8 dígitos).'; return; }
+  $('btnLogin').disabled = true;
+  call('login', pin).then(function (r) {
+    S.token = r.token; S.rol = r.rol;
+    store('cartera_token', r.token); store('cartera_rol', r.rol);
+    entrar();
+  }).catch(function (e) { $('loginErr').textContent = e.message; $('pin').select(); })
+    .then(function () { $('btnLogin').disabled = false; });
+});
+
+function salir(silencioso) {
+  if (S.token && !silencioso) call('logout', S.token).catch(function () {});
+  S.token = null; S.rol = null; S.data = null;
+  store('cartera_token', null); store('cartera_rol', null);
+  $('app').classList.add('hidden'); $('login').classList.remove('hidden');
+  $('pin').value = ''; $('pin').focus();
+}
+$('btnLogout').addEventListener('click', function () { salir(false); });
+
+function entrar() {
+  $('login').classList.add('hidden'); $('app').classList.remove('hidden');
+  var admin = S.rol === 'ADMIN';
+  $('userBadge').textContent = admin ? 'Administrador' : 'Contadora · ' + CONTADORA;
+  document.querySelectorAll('[data-admin]').forEach(function (b) { b.classList.toggle('hidden', !admin); });
+  mostrarTab('dash');
+  cargarDatos();
+}
+
+/* ------------------------------------------------------------ pestañas */
+$('tabs').addEventListener('click', function (ev) {
+  var b = ev.target.closest('button[data-tab]'); if (b) mostrarTab(b.dataset.tab);
+});
+function mostrarTab(t) {
+  if (S.rol !== 'ADMIN' && ['carga', 'historial', 'config'].indexOf(t) >= 0) t = 'dash';
+  document.querySelectorAll('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+  ['dash', 'detalle', 'carga', 'historial', 'config'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== t); });
+  $('filters').classList.toggle('hidden', !(t === 'dash' || t === 'detalle'));
+  if (t === 'historial') renderCargas();
+  if (t === 'detalle') renderDetalle();
+  if (t === 'dash' && S.data) setTimeout(function () { Object.keys(S.charts).forEach(function (k) { S.charts[k] && S.charts[k].resize(); }); }, 30);
+}
+
+/* ------------------------------------------------------------ filtros */
+function initFiltros() {
+  var seg = $('fAgencia');
+  seg.innerHTML = '<button data-v="ALL" class="on">Todas</button>' + AGENCIAS.map(function (a) {
+    return '<button data-v="' + a.codigo + '">' + a.nombre + '</button>';
+  }).join('');
+  seg.addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    S.f.ag = b.dataset.v; segOn(seg, b); S.det.page = 0; render();
+  });
+  $('fEdad').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b) return;
+    S.f.edad = b.dataset.v; segOn($('fEdad'), b); S.det.page = 0; render();
+  });
+  var t;
+  $('fBuscar').addEventListener('input', function () { clearTimeout(t); t = setTimeout(function () { S.f.q = $('fBuscar').value.trim(); S.det.page = 0; render(); }, 250); });
+  $('fFavor').addEventListener('change', function () { S.f.favor = $('fFavor').checked; S.det.page = 0; render(); });
+  $('fCorte').addEventListener('change', function () { cargarDatos($('fCorte').value); });
+  $('btnExcel').addEventListener('click', exportarExcel);
+  $('btnPdf').addEventListener('click', exportarPdf);
+  $('detVista').addEventListener('change', function () { S.det.vista = $('detVista').value; S.det.page = 0; renderDetalle(); });
+  var opts = AGENCIAS.map(function (a) { return '<option value="' + a.codigo + '">' + a.nombre + '</option>'; }).join('');
+  $('upAgencia').innerHTML = opts; $('delAgencia').innerHTML = opts;
+}
+function segOn(seg, b) { seg.querySelectorAll('button').forEach(function (x) { x.classList.toggle('on', x === b); }); }
+
+/* ------------------------------------------------------------ datos */
+function cargarDatos(corte) {
+  busy(true, 'Cargando cartera…');
+  return call('getDatos', S.token, corte || '').then(function (d) {
+    d.rows = d.filas.map(function (f) {
+      return { ag: f[0], nit: f[1], base: f[2], suc: f[3], nom: f[4], pv: f[5], d30: f[6], d60: f[7], d90: f[8], d120: f[9], tot: f[10] };
+    });
+    S.data = d;
+    $('fCorte').innerHTML = d.cortes.length ? d.cortes.map(function (c) {
+      return '<option value="' + c + '"' + (c === d.corte ? ' selected' : '') + '>' + fechaTxt(c) + '</option>';
+    }).join('') : '<option value="">Sin datos</option>';
+    render();
+    if (S.rol === 'ADMIN') renderCargas();
+  }).catch(function (e) { toast(e.message, 6000); }).then(function () { busy(false); });
+}
+
+function valorDe(r, edad) {
+  var ks = EDADES[edad || S.f.edad].keys;
+  if (ks.length === 5) return r.tot;
+  var s = 0; for (var i = 0; i < ks.length; i++) s += r[ks[i]];
+  return r2(s);
+}
+
+/** Registros según agencia + búsqueda + saldos a favor (base de los KPI). */
+function filasBase() {
+  if (!S.data) return [];
+  var q = S.f.q.toLowerCase();
+  return S.data.rows.filter(function (r) {
+    if (S.f.ag !== 'ALL' && r.ag !== S.f.ag) return false;
+    if (q && r.nom.toLowerCase().indexOf(q) < 0 && r.nit.toLowerCase().indexOf(q) < 0) return false;
+    if (!S.f.favor && r.tot < 0) return false;
+    return true;
+  });
+}
+/** Además del filtro de edad: solo clientes con saldo en los rangos seleccionados. */
+function filasEdad(base) {
+  if (S.f.edad === 'all') return base.filter(function (r) { return r.tot !== 0; });
+  return base.filter(function (r) { var v = valorDe(r); return S.f.favor ? v !== 0 : v > 0; });
+}
+
+function sumar(rows) {
+  var t = { pv: 0, d30: 0, d60: 0, d90: 0, d120: 0, tot: 0 };
+  rows.forEach(function (r) { t.pv += r.pv; t.d30 += r.d30; t.d60 += r.d60; t.d90 += r.d90; t.d120 += r.d120; t.tot += r.tot; });
+  Object.keys(t).forEach(function (k) { t[k] = r2(t[k]); });
+  t.venc = r2(t.d30 + t.d60 + t.d90 + t.d120); t.m90 = r2(t.d90 + t.d120);
+  return t;
+}
+
+function consolidar(rows) {
+  var m = {};
+  rows.forEach(function (r) {
+    var c = m[r.base] || (m[r.base] = { nit: r.base, nom: r.nom, ags: {}, n: 0, pv: 0, d30: 0, d60: 0, d90: 0, d120: 0, tot: 0 });
+    c.ags[r.ag] = true; c.n++;
+    if (!r.suc && r.nom.length > c.nom.length) c.nom = r.nom;
+    c.pv += r.pv; c.d30 += r.d30; c.d60 += r.d60; c.d90 += r.d90; c.d120 += r.d120; c.tot += r.tot;
+  });
+  return Object.keys(m).map(function (k) { var c = m[k]; c.agencias = Object.keys(c.ags); return c; });
+}
+
+function riesgo(r) {
+  if (r.tot <= 0) return { cls: '', txt: 'Saldo a favor', nivel: 0 };
+  var r90 = (r.d90 + r.d120) / r.tot, rv = (r.d30 + r.d60 + r.d90 + r.d120) / r.tot;
+  if (r90 >= 0.5) return { cls: 'critical', txt: 'Crítico', nivel: 4 };
+  if (r90 >= 0.2) return { cls: 'serious', txt: 'Alto', nivel: 3 };
+  if (rv >= 0.5) return { cls: 'warning', txt: 'Moderado', nivel: 2 };
+  return { cls: 'good', txt: 'Bajo', nivel: 1 };
+}
+function stHtml(rk) { return rk.cls ? '<span class="st ' + rk.cls + '">' + rk.txt + '</span>' : '<span class="muted small">' + rk.txt + '</span>'; }
+
+function agenciasSel() {
+  if (!S.data) return [];
+  var con = {}; S.data.rows.forEach(function (r) { con[r.ag] = true; });
+  return AGENCIAS.filter(function (a) { return con[a.codigo] && (S.f.ag === 'ALL' || S.f.ag === a.codigo); });
+}
+
+/* ------------------------------------------------------------ render */
+function render() {
+  var d = S.data;
+  var vacio = !d || !d.rows.length;
+  $('dashEmpty').classList.toggle('hidden', !vacio);
+  $('dashBody').classList.toggle('hidden', vacio);
+  if (vacio) {
+    $('dashEmpty').innerHTML = S.rol === 'ADMIN'
+      ? '<h3>Aún no hay cartera cargada</h3><p>Vaya a <b>Cargar PDF</b> y suba los informes de FENIX 2.1 de cada agencia.</p>'
+      : '<h3>Aún no hay cartera cargada</h3><p>El administrador todavía no ha publicado el informe.</p>';
+    renderDetalle();
+    return;
+  }
+  var base = filasBase();
+  var fe = filasEdad(base);
+  var t = sumar(base);
+  var ags = agenciasSel();
+
+  $('rhCorte').textContent = fechaTxt(d.corte);
+  $('rhAg').textContent = ags.map(function (a) { return a.nombre; }).join(', ') || '—';
+  $('rhEdad').textContent = EDADES[S.f.edad].nombre + (S.f.favor ? '' : ' · sin saldos a favor') + (S.f.q ? ' · búsqueda: “' + S.f.q + '”' : '');
+
+  renderKpis(base, fe, t);
+  chartEdades(t);
+  chartAgencias(base, ags);
+  renderMatriz(base, ags);
+  chartParticipacion(fe, ags);
+  var cons = consolidar(fe).map(function (c) { c.valor = valorDe(c); return c; })
+    .filter(function (c) { return c.valor > 0; }).sort(function (a, b) { return b.valor - a.valor; });
+  chartTop(cons.slice(0, 10));
+  renderTop(cons);
+  renderInsights(base, fe, t, ags, cons);
+  if (!$('tab-detalle').classList.contains('hidden')) renderDetalle();
+}
+
+function deltaHtml(actual, anterior, menosEsMejor) {
+  if (anterior == null || !isFinite(anterior) || anterior === 0) return '';
+  var v = pct(actual - anterior, Math.abs(anterior));
+  var sube = v > 0;
+  var cls = (sube === !!menosEsMejor) ? 'up' : 'down';
+  return ' <span class="delta ' + cls + '">' + (sube ? '▲ ' : '▼ ') + NF1.format(Math.abs(v)) + '%</span>';
+}
+
+function renderKpis(base, fe, t) {
+  var d = S.data;
+  var ant = null;
+  if (d.anteriorCorte && !S.f.q) {
+    ant = [0, 0, 0, 0, 0, 0];
+    Object.keys(d.anterior).forEach(function (ag) {
+      if (S.f.ag !== 'ALL' && ag !== S.f.ag) return;
+      for (var i = 0; i < 6; i++) ant[i] += d.anterior[ag][i];
+    });
+  }
+  var antTot = ant ? ant[5] : null, antVenc = ant ? ant[1] + ant[2] + ant[3] + ant[4] : null, antM90 = ant ? ant[3] + ant[4] : null;
+  var favor = base.filter(function (r) { return r.tot < 0; });
+  var favorV = favor.reduce(function (s, r) { return s + r.tot; }, 0);
+  var cons = consolidar(base);
+  var clientes = cons.filter(function (c) { return Math.abs(c.tot) >= 1; }).length;
+  var pos = cons.filter(function (c) { return c.tot > 0; }).sort(function (a, b) { return b.tot - a.tot; });
+  var posTot = pos.reduce(function (s, c) { return s + c.tot; }, 0);
+  var top10 = pos.slice(0, 10).reduce(function (s, c) { return s + c.tot; }, 0);
+  var morosos90 = cons.filter(function (c) { return c.d90 + c.d120 > 1000; }).length;
+  var antTxt = d.anteriorCorte && !S.f.q ? 'vs ' + fechaTxt(d.anteriorCorte) : '';
+
+  function tile(cls, l, v, s, barPct) {
+    return '<div class="kpi ' + cls + '"><div class="k-l">' + l + '</div><div class="k-v">' + v + '</div>' +
+      '<div class="k-s">' + s + '</div>' + (barPct != null ? '<div class="k-bar"><i style="width:' + Math.max(0, Math.min(100, barPct)) + '%"></i></div>' : '') + '</div>';
+  }
+  var e = S.f.edad, h = '';
+  function hc(k) { return e === k ? 'hero' : ''; }
+  h += tile(hc('all'), 'Cartera total', fmtM(t.tot), fmt(t.tot) + deltaHtml(t.tot, antTot, true) + (antTxt ? ' <span class="small">' + antTxt + '</span>' : ''), null);
+  h += tile('', 'Por vencer (corriente)', fmtM(t.pv), fmtP(pct(t.pv, t.tot)) + ' de la cartera', pct(t.pv, t.tot));
+  h += tile(hc('venc'), 'Cartera vencida · índice de morosidad', fmtM(t.venc), fmtP(pct(t.venc, t.tot)) + ' de la cartera' + deltaHtml(t.venc, antVenc, true), pct(t.venc, t.tot));
+  h += tile(hc('90'), 'Cartera ≥ 90 días', fmtM(t.m90), fmtP(pct(t.m90, t.tot)) + ' · ' + morosos90 + ' clientes' + deltaHtml(t.m90, antM90, true), pct(t.m90, t.tot));
+  h += tile(hc('120'), 'Cartera a 120 días', fmtM(t.d120), fmtP(pct(t.d120, t.tot)) + ' de la cartera', pct(t.d120, t.tot));
+  h += tile('', 'Saldos a favor de clientes', fmtM(favorV), favor.length + ' registros con saldo crédito', null);
+  h += tile('', 'Clientes con saldo', NF0.format(clientes), NF0.format(base.length) + ' registros (NIT + agencia)', null);
+  h += tile('', 'Concentración top 10', fmtP(pct(top10, posTot)), 'de la cartera deudora (' + fmtM(top10) + ')', pct(top10, posTot));
+  $('kpis').innerHTML = h;
+}
+
+/* ------------------------------------------------------------ gráficas */
+Chart.defaults.font.family = 'system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif';
+Chart.defaults.font.size = 11;
+Chart.defaults.color = '#555e6b';
+Chart.defaults.plugins.legend.display = false;
+Chart.defaults.plugins.tooltip.backgroundColor = '#191919';
+Chart.defaults.plugins.tooltip.padding = 10;
+Chart.defaults.plugins.tooltip.cornerRadius = 8;
+Chart.defaults.maintainAspectRatio = false;
+
+/* Etiquetas de valor seleccionadas (no en cada punto): solo barras con espacio. */
+var valueLabels = {
+  id: 'valueLabels',
+  afterDatasetsDraw: function (chart, args, opts) {
+    if (!opts || !opts.enabled) return;
+    var ctx = chart.ctx; ctx.save();
+    ctx.font = '600 11px system-ui,Segoe UI,Arial'; ctx.fillStyle = '#191919';
+    var ds = chart.data.datasets[0]; var meta = chart.getDatasetMeta(0);
+    meta.data.forEach(function (el, i) {
+      var v = ds.data[i]; if (v == null) return;
+      var txt = opts.format(v, i); if (!txt) return;
+      var horiz = chart.options.indexAxis === 'y';
+      if (horiz) { ctx.textAlign = v >= 0 ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillText(txt, el.x + (v >= 0 ? 6 : -6), el.y); }
+      else { ctx.textAlign = 'center'; ctx.textBaseline = v >= 0 ? 'bottom' : 'top'; ctx.fillText(txt, el.x, el.y + (v >= 0 ? -4 : 4)); }
+    });
+    ctx.restore();
+  }
+};
+Chart.register(valueLabels);
+
+function mkChart(id, cfg) {
+  if (S.charts[id]) S.charts[id].destroy();
+  S.charts[id] = new Chart($(id), cfg);
+}
+function axisMoney(v) { return fmtM(v).replace('$ ', '$'); }
+var gridCfg = { color: '#eef1f5', drawTicks: false };
+
+function chartEdades(t) {
+  var sel = EDADES[S.f.edad].keys;
+  var vals = BUCKETS.map(function (b) { return r2(t[b.k]); });
+  mkChart('chEdades', {
+    type: 'bar',
+    data: { labels: BUCKETS.map(function (b) { return b.nombre; }),
+      datasets: [{ data: vals, backgroundColor: BUCKETS.map(function (b) { return sel.indexOf(b.k) >= 0 ? b.color : MUTED; }),
+        borderRadius: 4, borderSkipped: 'start', maxBarThickness: 56 }] },
+    options: {
+      layout: { padding: { top: 22 } },
+      scales: { y: { grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney, padding: 6 } }, x: { grid: { display: false } } },
+      plugins: {
+        tooltip: { callbacks: { label: function (c) { return ' ' + fmt(c.raw) + ' · ' + fmtP(pct(c.raw, t.tot)); } } },
+        valueLabels: { enabled: true, format: function (v) { return fmtP(pct(v, t.tot)); } }
+      }
+    }
+  });
+  $('subEdades').textContent = 'Saldo por rango de vencimiento y % sobre la cartera total (' + fmtM(t.tot) + ')';
+}
+
+function chartAgencias(base, ags) {
+  var sel = EDADES[S.f.edad].keys;
+  var bks = BUCKETS.filter(function (b) { return sel.indexOf(b.k) >= 0; });
+  var porAg = ags.map(function (a) { return sumar(base.filter(function (r) { return r.ag === a.codigo; })); });
+  $('lgEdades').innerHTML = bks.map(function (b) { return '<span><i style="background:' + b.color + '"></i>' + b.nombre + '</span>'; }).join('');
+  mkChart('chAgencias', {
+    type: 'bar',
+    data: { labels: ags.map(function (a) { return a.nombre; }),
+      datasets: bks.map(function (b) {
+        return { label: b.nombre, data: porAg.map(function (t) { return r2(t[b.k]); }), backgroundColor: b.color,
+          borderColor: '#ffffff', borderWidth: { left: 1, right: 1 }, borderSkipped: false, borderRadius: 2, maxBarThickness: 44 };
+      }) },
+    options: {
+      indexAxis: 'y',
+      scales: { x: { stacked: true, grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney } }, y: { stacked: true, grid: { display: false } } },
+      interaction: { mode: 'nearest', axis: 'y', intersect: true },
+      plugins: { tooltip: { callbacks: {
+        label: function (c) { var tt = porAg[c.dataIndex].tot; return ' ' + c.dataset.label + ': ' + fmt(c.raw) + ' (' + fmtP(pct(c.raw, tt)) + ')'; },
+        footer: function (items) { return 'Total agencia: ' + fmt(porAg[items[0].dataIndex].tot); } } } }
+    }
+  });
+}
+
+function chartParticipacion(fe, ags) {
+  var vals = ags.map(function (a) { return r2(fe.filter(function (r) { return r.ag === a.codigo; }).reduce(function (s, r) { return s + valorDe(r); }, 0)); });
+  var tot = vals.reduce(function (s, v) { return s + Math.max(0, v); }, 0);
+  $('lgPart').innerHTML = ags.map(function (a, i) {
+    return '<span><i style="background:' + a.color + '"></i>' + a.nombre + ' · <b>' + fmtP(pct(Math.max(0, vals[i]), tot)) + '</b></span>';
+  }).join('');
+  $('subPart').textContent = EDADES[S.f.edad].nombre + ' · ' + fmtM(tot);
+  mkChart('chPart', {
+    type: 'doughnut',
+    data: { labels: ags.map(function (a) { return a.nombre; }),
+      datasets: [{ data: vals.map(function (v) { return Math.max(0, v); }), backgroundColor: ags.map(function (a) { return a.color; }), borderColor: '#fff', borderWidth: 2 }] },
+    options: { cutout: '62%', plugins: { tooltip: { callbacks: { label: function (c) { return ' ' + fmt(c.raw) + ' · ' + fmtP(pct(c.raw, tot)); } } } } }
+  });
+}
+
+function chartTop(top) {
+  var tot = filasEdad(filasBase()).reduce(function (s, r) { return s + Math.max(0, valorDe(r)); }, 0);
+  mkChart('chTop', {
+    type: 'bar',
+    data: { labels: top.map(function (c) { return c.nom.length > 28 ? c.nom.slice(0, 27) + '…' : c.nom; }),
+      datasets: [{ data: top.map(function (c) { return r2(c.valor); }), backgroundColor: '#1757ac', borderRadius: 4, borderSkipped: 'start', maxBarThickness: 20 }] },
+    options: {
+      indexAxis: 'y', layout: { padding: { right: 120 } },
+      scales: { x: { grid: gridCfg, border: { display: false }, ticks: { callback: axisMoney } }, y: { grid: { display: false } } },
+      plugins: {
+        tooltip: { callbacks: { title: function (it) { var c = top[it[0].dataIndex]; return c.nom + ' · NIT ' + c.nit; },
+          label: function (c) { var x = top[c.dataIndex]; return [' ' + fmt(c.raw) + ' · ' + fmtP(pct(c.raw, tot)) + ' del filtro', ' Agencias: ' + x.agencias.map(agNombre).join(', ')]; } } },
+        valueLabels: { enabled: true, format: function (v) { return fmtM(v) + ' · ' + fmtP(pct(v, tot)); } }
+      }
+    }
+  });
+}
+
+/* ------------------------------------------------------------ tablas */
+function heat(p) {
+  var a = Math.max(0, Math.min(1, p / 100));
+  if (a < 0.005) return '';
+  return 'background:rgba(23,87,172,' + (0.06 + a * 0.5).toFixed(3) + ');' + (a > 0.6 ? 'color:#fff;' : '');
+}
+function celdaPct(v, tot) {
+  var p = pct(v, tot);
+  return '<td class="num"><span class="heat" style="' + heat(p) + '">' + fmt(v) + '<span class="pct" style="color:inherit;opacity:.8">' + fmtP(p) + '</span></span></td>';
+}
+
+function renderMatriz(base, ags) {
+  var sel = EDADES[S.f.edad].keys;
+  var h = '<thead><tr><th>Agencia</th>' + BUCKETS.map(function (b) {
+    return '<th class="num" style="' + (sel.indexOf(b.k) < 0 ? 'opacity:.45' : '') + '">' + b.nombre + '</th>';
+  }).join('') + '<th class="num">Total</th><th class="num">% vencida</th><th class="num">% ≥ 90 días</th><th class="num">% del total</th><th>Riesgo</th></tr></thead><tbody>';
+  var tg = sumar(base);
+  ags.forEach(function (a) {
+    var t = sumar(base.filter(function (r) { return r.ag === a.codigo; }));
+    h += '<tr><td><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' + a.color + ';margin-right:6px"></i><b>' + a.nombre + '</b></td>' +
+      BUCKETS.map(function (b) { return celdaPct(t[b.k], t.tot); }).join('') +
+      '<td class="num"><b>' + fmt(t.tot) + '</b></td><td class="num">' + fmtP(pct(t.venc, t.tot)) + '</td><td class="num">' + fmtP(pct(t.m90, t.tot)) +
+      '</td><td class="num">' + fmtP(pct(t.tot, tg.tot)) + '</td><td>' + stHtml(riesgo(t)) + '</td></tr>';
+  });
+  h += '</tbody><tfoot><tr><td>Total</td>' + BUCKETS.map(function (b) {
+    return '<td class="num">' + fmt(tg[b.k]) + '<span class="pct">' + fmtP(pct(tg[b.k], tg.tot)) + '</span></td>';
+  }).join('') + '<td class="num">' + fmt(tg.tot) + '</td><td class="num">' + fmtP(pct(tg.venc, tg.tot)) + '</td><td class="num">' + fmtP(pct(tg.m90, tg.tot)) +
+    '</td><td class="num">100,0%</td><td>' + stHtml(riesgo(tg)) + '</td></tr></tfoot>';
+  $('tblMatriz').innerHTML = h;
+}
+
+function renderTop(cons) {
+  var tot = cons.reduce(function (s, c) { return s + c.valor; }, 0);
+  var acum = 0;
+  var h = '<thead><tr><th>#</th><th>NIT</th><th>Cliente</th><th>Agencias</th>' + BUCKETS.map(function (b) { return '<th class="num">' + b.nombre + '</th>'; }).join('') +
+    '<th class="num">Total</th><th class="num">' + (S.f.edad === 'all' ? '% part.' : '% del filtro') + '</th><th class="num">% acum.</th><th>Riesgo</th></tr></thead><tbody>';
+  cons.slice(0, 20).forEach(function (c, i) {
+    acum += c.valor;
+    h += '<tr><td class="muted">' + (i + 1) + '</td><td>' + esc(c.nit) + '</td><td><b>' + esc(c.nom) + '</b></td><td class="small">' + c.agencias.map(agNombre).join(', ') + '</td>' +
+      BUCKETS.map(function (b) { return '<td class="num' + (c[b.k] < 0 ? ' neg' : '') + '">' + fmt(c[b.k]) + '</td>'; }).join('') +
+      '<td class="num"><b>' + fmt(c.tot) + '</b></td><td class="num">' + fmtP(pct(c.valor, tot)) + '</td><td class="num">' + fmtP(pct(acum, tot)) + '</td><td>' + stHtml(riesgo(c)) + '</td></tr>';
+  });
+  if (!cons.length) h += '<tr><td colspan="13" class="empty">Sin clientes para este filtro</td></tr>';
+  $('tblTop').innerHTML = h + '</tbody>';
+}
+
+/* ------------------------------------------------------------ hallazgos */
+function renderInsights(base, fe, t, ags, cons) {
+  var L = [];
+  function add(nivel, txt) { L.push({ nivel: nivel, txt: txt }); }
+  var col = { critical: '#dc3c3d', serious: '#f18a59', warning: '#fbb315', good: '#0aac23', info: '#1757ac' };
+  var ic = { critical: '!', serious: '!', warning: '•', good: '✓', info: 'i' };
+
+  var pv = pct(t.venc, t.tot), p90 = pct(t.m90, t.tot), p120 = pct(t.d120, t.tot);
+  add(p90 >= 30 ? 'critical' : p90 >= 15 ? 'serious' : pv >= 40 ? 'warning' : 'good',
+    'El <b>' + fmtP(pv) + '</b> de la cartera está vencida (' + fmtM(t.venc) + '). La cartera de <b>90 días o más</b> asciende a <b>' + fmtM(t.m90) +
+    '</b> (' + fmtP(p90) + '), de la cual ' + fmtM(t.d120) + ' (' + fmtP(p120) + ') está en el rango de 120 días.');
+
+  if (ags.length > 1) {
+    var peor = ags.map(function (a) { var x = sumar(base.filter(function (r) { return r.ag === a.codigo; })); return { a: a, p: pct(x.m90, x.tot), v: x.m90, t: x.tot }; })
+      .filter(function (x) { return x.t > 0; }).sort(function (a, b) { return b.p - a.p; });
+    if (peor.length) {
+      var mejor = peor[peor.length - 1];
+      add(peor[0].p >= 30 ? 'serious' : 'warning', 'Mayor deterioro: <b>' + peor[0].a.nombre + '</b>, con ' + fmtP(peor[0].p) + ' de su cartera a 90 días o más (' + fmtM(peor[0].v) +
+        '). La agencia con mejor calidad de cartera es <b>' + mejor.a.nombre + '</b> (' + fmtP(mejor.p) + ').');
+    }
+    var mayor = ags.map(function (a) { return { a: a, v: sumar(base.filter(function (r) { return r.ag === a.codigo; })).tot }; }).sort(function (a, b) { return b.v - a.v; })[0];
+    add('info', '<b>' + mayor.a.nombre + '</b> concentra el ' + fmtP(pct(mayor.v, t.tot)) + ' de la cartera total (' + fmtM(mayor.v) + ').');
+  }
+
+  if (cons.length) {
+    var totF = cons.reduce(function (s, c) { return s + c.valor; }, 0);
+    var t10 = cons.slice(0, 10).reduce(function (s, c) { return s + c.valor; }, 0);
+    var n80 = 0, ac = 0; for (var i = 0; i < cons.length && ac < totF * 0.8; i++) { ac += cons[i].valor; n80++; }
+    add(pct(t10, totF) >= 50 ? 'serious' : 'info', 'Concentración: los 10 principales deudores suman el <b>' + fmtP(pct(t10, totF)) + '</b> de ' +
+      EDADES[S.f.edad].nombre.toLowerCase() + '; el 80% del saldo está en <b>' + n80 + '</b> de ' + cons.length + ' clientes. Mayor deudor: <b>' + esc(cons[0].nom) +
+      '</b> con ' + fmtM(cons[0].valor) + ' (' + fmtP(pct(cons[0].valor, totF)) + ').');
+    var multi = cons.filter(function (c) { return c.agencias.length > 1; });
+    if (multi.length && ags.length > 1) add('info', '<b>' + multi.length + '</b> clientes tienen saldo en más de una agencia; el principal es <b>' + esc(multi[0].nom) +
+      '</b> (' + multi[0].agencias.map(agNombre).join(', ') + '). Conviene gestionarlos con un solo responsable de cobro.');
+    var crit = cons.filter(function (c) { return riesgo(c).nivel === 4 && c.d90 + c.d120 >= 1e6; });
+    if (crit.length) add('critical', '<b>' + crit.length + '</b> clientes tienen más de la mitad de su saldo a 90 días o más (' +
+      fmtM(crit.reduce(function (s, c) { return s + c.d90 + c.d120; }, 0)) + '). Priorizar cobro prejurídico y evaluar el deterioro de cartera según el marco NIIF aplicable.');
+  }
+
+  var favor = base.filter(function (r) { return r.tot < 0; });
+  if (favor.length) add('warning', '<b>' + favor.length + '</b> registros con <b>saldo a favor</b> del cliente por ' + fmtM(favor.reduce(function (s, r) { return s + r.tot; }, 0)) +
+    '. Verificar anticipos, notas crédito o pagos sin aplicar antes de reportar la cartera neta.');
+  var resid = base.filter(function (r) { return r.tot !== 0 && Math.abs(r.tot) < 1000; });
+  if (resid.length) add('warning', '<b>' + resid.length + '</b> registros tienen saldos residuales menores a $1.000 (neto ' + fmt(resid.reduce(function (s, r) { return s + r.tot; }, 0)) +
+    '). Se recomienda su depuración contable (diferencias por redondeo o ajustes al peso).');
+  var mixtos = base.filter(function (r) { var ks = ['pv', 'd30', 'd60', 'd90', 'd120']; var p = 0, n = 0; ks.forEach(function (k) { if (r[k] > 0) p++; if (r[k] < 0) n++; }); return p && n && Math.abs(r.tot) > 1000; });
+  if (mixtos.length) add('info', '<b>' + mixtos.length + '</b> clientes combinan rangos con saldo deudor y rangos con saldo crédito: posibles pagos no cruzados contra las facturas más antiguas.');
+
+  var d = S.data;
+  if (d.anteriorCorte && !S.f.q) {
+    var ant = 0, ant90 = 0;
+    Object.keys(d.anterior).forEach(function (ag) { if (S.f.ag !== 'ALL' && ag !== S.f.ag) return; ant += d.anterior[ag][5]; ant90 += d.anterior[ag][3] + d.anterior[ag][4]; });
+    if (ant) add(t.m90 > ant90 ? 'serious' : 'good', 'Frente al corte del ' + fechaTxt(d.anteriorCorte) + ', la cartera total ' + (t.tot >= ant ? 'aumentó' : 'disminuyó') + ' ' +
+      fmtP(Math.abs(pct(t.tot - ant, ant))) + ' y la cartera ≥ 90 días ' + (t.m90 >= ant90 ? 'aumentó' : 'disminuyó') + ' ' + fmtM(Math.abs(t.m90 - ant90)) + '.');
+  }
+
+  $('insights').innerHTML = L.map(function (x) {
+    return '<li><span class="ic" style="background:' + col[x.nivel] + '">' + ic[x.nivel] + '</span><span>' + x.txt + '</span></li>';
+  }).join('');
+  $('footNote').textContent = 'Fuente: FENIX 2.1 · reporte Cartera Vencida. Rangos según el software: Por vencer, 30, 60, 90 y 120 días. ' +
+    'Riesgo por cliente: Crítico ≥ 50% del saldo a 90+ días · Alto ≥ 20% · Moderado: ≥ 50% vencido · Bajo: el resto. Generado: ' + new Date().toLocaleString('es-CO') + '.';
+}
+
+/* ------------------------------------------------------------ detalle */
+var DET_COLS = [
+  { k: 'ag', t: 'Agencia', fmt: agNombre }, { k: 'nit', t: 'NIT' }, { k: 'suc', t: 'Suc/DV' }, { k: 'nom', t: 'Cliente' },
+  { k: 'pv', t: 'Por vencer', n: 1 }, { k: 'd30', t: '30 días', n: 1 }, { k: 'd60', t: '60 días', n: 1 }, { k: 'd90', t: '90 días', n: 1 },
+  { k: 'd120', t: '120 días', n: 1 }, { k: 'tot', t: 'Total', n: 1 }, { k: 'valor', t: 'Valor filtro', n: 1 }, { k: 'riesgo', t: 'Riesgo' }
+];
+function filasDetalle() {
+  var fe = filasEdad(filasBase());
+  var rows = S.det.vista === 'nit'
+    ? consolidar(fe).map(function (c) { return { ag: c.agencias.map(agNombre).join(', '), nit: c.nit, suc: c.n > 1 ? c.n + ' reg.' : '', nom: c.nom, pv: c.pv, d30: c.d30, d60: c.d60, d90: c.d90, d120: c.d120, tot: c.tot, _agTxt: true }; })
+    : fe.slice();
+  rows.forEach(function (r) { r.valor = valorDe(r); r.riesgo = riesgo(r); });
+  var k = S.det.sort, dir = S.det.dir;
+  rows.sort(function (a, b) {
+    var x = k === 'riesgo' ? a.riesgo.nivel : a[k], y = k === 'riesgo' ? b.riesgo.nivel : b[k];
+    if (typeof x === 'string') return dir * x.localeCompare(y, 'es');
+    return dir * (x - y);
+  });
+  return rows;
+}
+function renderDetalle() {
+  if (!S.data) return;
+  var rows = filasDetalle();
+  var pages = Math.max(1, Math.ceil(rows.length / S.det.size));
+  if (S.det.page >= pages) S.det.page = pages - 1;
+  var vis = rows.slice(S.det.page * S.det.size, (S.det.page + 1) * S.det.size);
+  var cols = DET_COLS.filter(function (c) { return S.f.edad !== 'all' || c.k !== 'valor'; });
+  var t = sumar(rows); var tv = rows.reduce(function (s, r) { return s + r.valor; }, 0);
+  var h = '<thead><tr>' + cols.map(function (c) {
+    return '<th class="sort' + (c.n ? ' num' : '') + '" data-k="' + c.k + '">' + c.t + (S.det.sort === c.k ? (S.det.dir > 0 ? ' ▲' : ' ▼') : '') + '</th>';
+  }).join('') + '</tr></thead><tbody>';
+  vis.forEach(function (r) {
+    h += '<tr>' + cols.map(function (c) {
+      if (c.k === 'riesgo') return '<td>' + stHtml(r.riesgo) + '</td>';
+      if (c.n) return '<td class="num' + (r[c.k] < 0 ? ' neg' : '') + '">' + fmt(r[c.k]) + '</td>';
+      if (c.k === 'ag') return '<td class="small">' + esc(r._agTxt ? r.ag : agNombre(r.ag)) + '</td>';
+      return '<td>' + esc(r[c.k]) + '</td>';
+    }).join('') + '</tr>';
+  });
+  if (!vis.length) h += '<tr><td colspan="' + cols.length + '" class="empty">Sin registros para este filtro</td></tr>';
+  h += '</tbody><tfoot><tr>' + cols.map(function (c, i) {
+    if (i === 0) return '<td>Total</td>';
+    if (c.k === 'valor') return '<td class="num">' + fmt(tv) + '</td>';
+    if (c.n) return '<td class="num">' + fmt(t[c.k]) + '</td>';
+    return '<td></td>';
+  }).join('') + '</tr></tfoot>';
+  $('tblDetalle').innerHTML = h;
+  $('detInfo').textContent = NF0.format(rows.length) + (S.det.vista === 'nit' ? ' clientes' : ' registros') + ' · ' + EDADES[S.f.edad].nombre;
+  $('pager').innerHTML = pages > 1 ? '<button class="btn" data-p="-1"' + (S.det.page === 0 ? ' disabled' : '') + '>‹ Anterior</button> Página ' + (S.det.page + 1) + ' de ' + pages +
+    ' <button class="btn" data-p="1"' + (S.det.page >= pages - 1 ? ' disabled' : '') + '>Siguiente ›</button>' : '';
+}
+$('tblDetalle').addEventListener('click', function (ev) {
+  var th = ev.target.closest('th[data-k]'); if (!th) return;
+  var k = th.dataset.k;
+  if (S.det.sort === k) S.det.dir *= -1; else { S.det.sort = k; S.det.dir = ['ag', 'nit', 'nom', 'suc'].indexOf(k) >= 0 ? 1 : -1; }
+  renderDetalle();
+});
+$('pager').addEventListener('click', function (ev) {
+  var b = ev.target.closest('button[data-p]'); if (!b) return;
+  S.det.page += Number(b.dataset.p); renderDetalle();
+});
+
+/* ------------------------------------------------------------ Excel */
+function hojaXlsx(aoa, anchos, filaNum) {
+  var ws = XLSX.utils.aoa_to_sheet(aoa);
+  var rg = XLSX.utils.decode_range(ws['!ref']);
+  for (var R = rg.s.r; R <= rg.e.r; R++) for (var C = rg.s.c; C <= rg.e.c; C++) {
+    var cell = ws[XLSX.utils.encode_cell({ r: R, c: C })];
+    if (cell && cell.t === 'n') cell.z = '#,##0.00';
+  }
+  ws['!cols'] = (anchos || []).map(function (w) { return { wch: w }; });
+  return ws;
+}
+function encabezadoXlsx(titulo) {
+  return [[EMPRESA], [titulo], ['Contadora: ' + CONTADORA], ['Fecha de corte: ' + fechaTxt(S.data.corte)],
+    ['Agencias: ' + agenciasSel().map(function (a) { return a.nombre; }).join(', ')],
+    ['Filtro de edad: ' + EDADES[S.f.edad].nombre + (S.f.favor ? '' : ' (sin saldos a favor)') + (S.f.q ? ' · búsqueda: ' + S.f.q : '')],
+    ['Fuente: FENIX 2.1 · Generado: ' + new Date().toLocaleString('es-CO')], []];
+}
+var COLS_X = ['Agencia', 'NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', 'Vencida', '≥ 90 días', 'Riesgo'];
+function filaX(r) {
+  return [agNombre(r.ag), r.nit, r.base, r.suc, r.nom, r.pv, r.d30, r.d60, r.d90, r.d120, r.tot, r2(r.d30 + r.d60 + r.d90 + r.d120), r2(r.d90 + r.d120), riesgo(r).txt];
+}
+function exportarExcel() {
+  if (!S.data || !S.data.rows.length) { toast('No hay datos para exportar.'); return; }
+  var base = filasBase(), fe = filasEdad(base), ags = agenciasSel(), wb = XLSX.utils.book_new();
+  var W = [14, 14, 13, 8, 38, 16, 16, 16, 16, 16, 17, 16, 16, 12];
+
+  var res = encabezadoXlsx('Informe de Cartera por Edades · Resumen');
+  res.push(['Agencia', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', '% vencida', '% ≥ 90 días', '% del total']);
+  var tg = sumar(base);
+  ags.forEach(function (a) {
+    var t = sumar(base.filter(function (r) { return r.ag === a.codigo; }));
+    res.push([a.nombre, t.pv, t.d30, t.d60, t.d90, t.d120, t.tot, t.tot ? t.venc / t.tot : 0, t.tot ? t.m90 / t.tot : 0, tg.tot ? t.tot / tg.tot : 0]);
+  });
+  res.push(['TOTAL', tg.pv, tg.d30, tg.d60, tg.d90, tg.d120, tg.tot, tg.tot ? tg.venc / tg.tot : 0, tg.tot ? tg.m90 / tg.tot : 0, 1]);
+  res.push([]); res.push(['Participación por edad']);
+  BUCKETS.forEach(function (b) { res.push([b.nombre, tg[b.k], tg.tot ? tg[b.k] / tg.tot : 0]); });
+  var wsR = hojaXlsx(res, [26, 17, 17, 17, 17, 17, 18, 11, 11, 11]);
+  // porcentajes explícitos
+  for (var R = 9; R < res.length; R++) {
+    [7, 8, 9].forEach(function (C) { var c = wsR[XLSX.utils.encode_cell({ r: R, c: C })]; if (c && c.t === 'n' && R <= 9 + ags.length + 1) c.z = '0.0%'; });
+    var c2 = wsR[XLSX.utils.encode_cell({ r: R, c: 2 })]; if (c2 && R > 9 + ags.length + 2) c2.z = '0.0%';
+  }
+  XLSX.utils.book_append_sheet(wb, wsR, 'Resumen');
+
+  var det = encabezadoXlsx('Detalle de cartera por cliente (' + EDADES[S.f.edad].nombre + ')');
+  det.push(COLS_X);
+  fe.slice().sort(function (a, b) { return a.ag.localeCompare(b.ag) || a.nom.localeCompare(b.nom); }).forEach(function (r) { det.push(filaX(r)); });
+  var tf = sumar(fe); det.push(['TOTAL', '', '', '', '', tf.pv, tf.d30, tf.d60, tf.d90, tf.d120, tf.tot, tf.venc, tf.m90, '']);
+  XLSX.utils.book_append_sheet(wb, hojaXlsx(det, W), 'Detalle');
+
+  var cons = consolidar(fe).map(function (c) { c.valor = valorDe(c); return c; }).sort(function (a, b) { return b.valor - a.valor; });
+  var porNit = encabezadoXlsx('Cartera consolidada por NIT');
+  porNit.push(['NIT', 'Cliente', 'Agencias', 'Registros', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total', 'Valor filtro', 'Riesgo']);
+  cons.forEach(function (c) { porNit.push([c.nit, c.nom, c.agencias.map(agNombre).join(', '), c.n, c.pv, c.d30, c.d60, c.d90, c.d120, r2(c.tot), r2(c.valor), riesgo(c).txt]); });
+  XLSX.utils.book_append_sheet(wb, hojaXlsx(porNit, [14, 38, 26, 9, 16, 16, 16, 16, 16, 17, 17, 12]), 'Por NIT');
+
+  var fav = encabezadoXlsx('Saldos a favor de clientes (valores negativos)');
+  fav.push(COLS_X);
+  base.filter(function (r) { return r.tot < 0; }).sort(function (a, b) { return a.tot - b.tot; }).forEach(function (r) { fav.push(filaX(r)); });
+  XLSX.utils.book_append_sheet(wb, hojaXlsx(fav, W), 'Saldos a favor');
+
+  var dep = encabezadoXlsx('Partidas residuales a depurar (|saldo| < $1.000)');
+  dep.push(COLS_X);
+  base.filter(function (r) { return r.tot !== 0 && Math.abs(r.tot) < 1000; }).forEach(function (r) { dep.push(filaX(r)); });
+  XLSX.utils.book_append_sheet(wb, hojaXlsx(dep, W), 'Partidas a depurar');
+
+  XLSX.writeFile(wb, 'Cartera_' + S.data.corte + '_' + (S.f.ag === 'ALL' ? 'Consolidado' : agNombre(S.f.ag)) + (S.f.edad === 'all' ? '' : '_' + S.f.edad) + '.xlsx');
+}
+
+/* ------------------------------------------------------------ PDF del dashboard */
+function exportarPdf() {
+  if (!S.data || !S.data.rows.length) { toast('No hay datos para exportar.'); return; }
+  mostrarTab('dash');
+  busy(true, 'Generando PDF…');
+  document.body.classList.add('pdf-mode');
+  setTimeout(function () {
+    var jsPDF = window.jspdf.jsPDF;
+    var pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    var PW = 297, PH = 210, M = 10, W = PW - 2 * M, footer = 8;
+    var y = M, pagina = 1;
+    var bloques = Array.prototype.slice.call($('dashBody').children).filter(function (el) { return !el.classList.contains('hidden'); });
+    function pie() {
+      pdf.setFontSize(8); pdf.setTextColor(120);
+      pdf.text(EMPRESA + ' · Informe de Cartera · Contadora: ' + CONTADORA + ' · Corte ' + fechaTxt(S.data.corte), M, PH - 5);
+      pdf.text('Página ' + pagina, PW - M, PH - 5, { align: 'right' });
+    }
+    var cadena = Promise.resolve();
+    bloques.forEach(function (el) {
+      cadena = cadena.then(function () {
+        return html2canvas(el, { scale: 2, backgroundColor: '#f3f5f8', useCORS: true, logging: false }).then(function (cv) {
+          var h = cv.height * W / cv.width, w = W, x = M;
+          var maxH = PH - 2 * M - footer;
+          if (h > maxH) { w = W * maxH / h; h = maxH; x = M + (W - w) / 2; }
+          if (y + h > PH - M - footer) { pie(); pdf.addPage(); pagina++; y = M; }
+          pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', x, y, w, h);
+          y += h + 3;
+        });
+      });
+    });
+    cadena.then(function () {
+      pie();
+      pdf.save('Dashboard_Cartera_' + S.data.corte + '_' + (S.f.ag === 'ALL' ? 'Consolidado' : agNombre(S.f.ag)) + '.pdf');
+    }).catch(function (e) { toast('No se pudo generar el PDF: ' + e.message, 6000); })
+      .then(function () { document.body.classList.remove('pdf-mode'); busy(false); });
+  }, 80);
+}
+
+/* ------------------------------------------------------------ carga de PDF (admin) */
+function initCarga() {
+  var drop = $('drop'), file = $('file');
+  drop.addEventListener('click', function () { file.click(); });
+  drop.addEventListener('dragover', function (e) { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', function () { drop.classList.remove('over'); });
+  drop.addEventListener('drop', function (e) { e.preventDefault(); drop.classList.remove('over'); procesarArchivos(e.dataTransfer.files); });
+  file.addEventListener('change', function () { procesarArchivos(file.files); file.value = ''; });
+  $('uploads').addEventListener('click', accionCarga);
+  $('uploads').addEventListener('change', function (ev) {
+    var s = ev.target.closest('select[data-ag]'); if (!s) return;
+    var u = S.uploads[Number(s.dataset.ag)]; if (u) { u.agencia = s.value; renderUploads(); }
+  });
+  $('btnPin').addEventListener('click', cambiarPinUI);
+  $('btnDel').addEventListener('click', eliminarUI);
+}
+
+function procesarArchivos(files) {
+  if (S.rol !== 'ADMIN') return;
+  if (typeof pdfjsLib === 'undefined') { toast('No se pudo cargar el lector de PDF (pdf.js). Revise la conexión.', 6000); return; }
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var lista = Array.prototype.slice.call(files).filter(function (f) { return /\.pdf$/i.test(f.name) || f.type === 'application/pdf'; });
+  if (!lista.length) { toast('Seleccione archivos PDF.'); return; }
+  busy(true, 'Leyendo y limpiando PDF…');
+  var cadena = Promise.resolve();
+  lista.forEach(function (f) {
+    cadena = cadena.then(function () {
+      return leerPdfFenix(f).then(function (r) {
+        r.detectada = r.agencia;
+        if (!r.agencia) r.agencia = $('upAgencia').value;
+        r.estado = 'pendiente';
+        S.uploads.push(r);
+      }).catch(function (e) { toast(f.name + ': ' + e.message, 6000); });
+    });
+  });
+  cadena.then(function () { busy(false); renderUploads(); });
+}
+
+function renderUploads() {
+  $('uploads').innerHTML = S.uploads.map(function (u, i) {
+    var ok = u.cuadra;
+    var neg = u.filas.filter(function (x) { return x.total < 0; }).length;
+    var suc = u.filas.filter(function (x) { return x.sucursal; }).length;
+    var prev = u.filas.slice(0, 8).map(function (x) {
+      return '<tr><td>' + esc(x.nit) + '</td><td>' + esc(x.sucursal) + '</td><td>' + esc(x.nombre) + '</td>' +
+        ['porVencer', 'd30', 'd60', 'd90', 'd120', 'total'].map(function (k) { return '<td class="num' + (x[k] < 0 ? ' neg' : '') + '">' + fmt(x[k]) + '</td>'; }).join('') + '</tr>';
+    }).join('');
+    var estado = u.estado === 'guardado' ? '<span class="st good">Guardado</span>' : u.estado === 'guardando' ? '<span class="st warning">Guardando…</span>' : '<span class="st warning">Pendiente</span>';
+    return '<div class="up-card"><div class="up-head"><div class="name">📄 ' + esc(u.archivo) + '<div class="muted small">' + esc(u.titulo || '') + ' · ' + u.paginas + ' páginas</div></div>' +
+      '<label class="small muted">Agencia <select data-ag="' + i + '" style="border:1px solid var(--line);border-radius:6px;padding:4px"' + (u.estado === 'guardado' ? ' disabled' : '') + '>' +
+      AGENCIAS.map(function (a) { return '<option value="' + a.codigo + '"' + (a.codigo === u.agencia ? ' selected' : '') + '>' + a.nombre + '</option>'; }).join('') + '</select></label>' +
+      '<span class="small">Corte: <b>' + (u.fechaCorte || 'no detectado') + '</b></span>' + estado + '</div>' +
+      '<div class="checks">' +
+      '<span class="st ' + (ok ? 'good' : 'critical') + '">' + (ok ? 'Cuadra con totales del PDF' : (u.totalesPdf ? 'No cuadra con totales del PDF' : 'PDF sin fila de totales')) + '</span>' +
+      (u.detectada ? '' : '<span class="st warning">Agencia no detectada: confirme</span>') +
+      '<span>' + NF0.format(u.filas.length) + ' clientes</span><span>' + fmt(u.totalesCalc[5]) + ' total</span>' +
+      '<span>' + neg + ' saldos negativos conservados</span><span>' + suc + ' NIT con sucursal/DV separados</span>' +
+      '<span>' + u.descartadas + ' líneas eliminadas (encabezados, vacías, totales)</span><span>Columnas vacías eliminadas: Cu, CO, Fecha, Vencim.</span>' +
+      (u.alertas.length ? '<span class="st warning">' + u.alertas.length + ' alertas</span>' : '') + '</div>' +
+      (u.alertas.length ? '<details class="small"><summary>Ver alertas</summary><ul>' + u.alertas.slice(0, 50).map(function (a) { return '<li>' + esc(a) + '</li>'; }).join('') + '</ul></details>' : '') +
+      '<div class="tbl-wrap" style="margin:8px 0"><table class="tbl"><thead><tr><th>NIT</th><th>Suc/DV</th><th>Cliente</th><th class="num">Por vencer</th><th class="num">30 días</th><th class="num">60 días</th><th class="num">90 días</th><th class="num">120 días</th><th class="num">Total</th></tr></thead><tbody>' +
+      prev + '</tbody><tfoot><tr><td colspan="3">Total calculado (' + u.filas.length + ' filas)</td>' + u.totalesCalc.map(function (v) { return '<td class="num">' + fmt(v) + '</td>'; }).join('') + '</tr>' +
+      (u.totalesPdf ? '<tr><td colspan="3">Total según PDF</td>' + u.totalesPdf.map(function (v) { return '<td class="num">' + fmt(v) + '</td>'; }).join('') + '</tr>' : '') + '</tfoot></table></div>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      (u.estado !== 'guardado' ? '<button class="btn primary" data-act="guardar" data-i="' + i + '"' + (u.fechaCorte && u.filas.length ? '' : ' disabled') + '>Guardar en la base de datos</button>' : '') +
+      '<button class="btn" data-act="excel" data-i="' + i + '">⬇ Excel limpio</button>' +
+      '<button class="btn" data-act="quitar" data-i="' + i + '">Quitar</button></div></div>';
+  }).join('') + (S.uploads.filter(function (u) { return u.estado === 'pendiente'; }).length > 1
+    ? '<div style="margin-top:12px"><button class="btn primary" data-act="todos">Guardar todos los pendientes</button></div>' : '');
+}
+
+function accionCarga(ev) {
+  var b = ev.target.closest('button[data-act]'); if (!b) return;
+  var i = Number(b.dataset.i), u = S.uploads[i];
+  if (b.dataset.act === 'quitar') { S.uploads.splice(i, 1); renderUploads(); }
+  else if (b.dataset.act === 'excel') excelCarga(u);
+  else if (b.dataset.act === 'guardar') guardarUno(u).then(fin);
+  else if (b.dataset.act === 'todos') {
+    var c = Promise.resolve();
+    S.uploads.filter(function (x) { return x.estado === 'pendiente' && x.fechaCorte; }).forEach(function (x) { c = c.then(function () { return guardarUno(x); }); });
+    c.then(fin);
+  }
+  function fin(ok) { renderUploads(); if (ok !== false) cargarDatos(); }
+}
+
+function guardarUno(u) {
+  if (!u.cuadra && !confirm(u.archivo + ': los totales calculados no coinciden con el PDF. ¿Guardar de todos modos?')) return Promise.resolve(false);
+  if (u.detectada && u.detectada !== u.agencia && !confirm('El PDF parece ser de ' + agNombre(u.detectada) + ' pero eligió ' + agNombre(u.agencia) + '. ¿Continuar?')) return Promise.resolve(false);
+  u.estado = 'guardando'; renderUploads();
+  busy(true, 'Guardando ' + agNombre(u.agencia) + '…');
+  var payload = {
+    agencia: u.agencia, fechaCorte: u.fechaCorte, archivo: u.archivo, totalesPdf: u.totalesPdf, alertas: u.alertas.length,
+    filas: u.filas.map(function (x) { return [x.nit, x.nitBase, x.sucursal, x.nombre, x.porVencer, x.d30, x.d60, x.d90, x.d120, x.total]; }),
+    pdfBase64: $('upGuardarPdf').checked ? u.base64 : ''
+  };
+  return call('guardarCarga', S.token, payload).then(function (r) {
+    u.estado = 'guardado';
+    toast(agNombre(u.agencia) + ': ' + r.filas + ' filas guardadas · cuadre ' + r.cuadre);
+  }).catch(function (e) { u.estado = 'pendiente'; toast(e.message, 7000); return false; })
+    .then(function (x) { busy(false); return x; });
+}
+
+function excelCarga(u) {
+  var aoa = [[EMPRESA], ['Cartera ' + agNombre(u.agencia) + ' · Corte ' + (u.fechaCorte || '') + ' · Archivo ' + u.archivo], ['Contadora: ' + CONTADORA + ' · Fuente: FENIX 2.1'], [],
+    ['NIT', 'NIT base', 'Suc/DV', 'Cliente', 'Por vencer', '30 días', '60 días', '90 días', '120 días', 'Total']];
+  u.filas.forEach(function (x) { aoa.push([x.nit, x.nitBase, x.sucursal, x.nombre, x.porVencer, x.d30, x.d60, x.d90, x.d120, x.total]); });
+  aoa.push(['TOTAL', '', '', ''].concat(u.totalesCalc));
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, hojaXlsx(aoa, [14, 13, 8, 38, 16, 16, 16, 16, 16, 17]), agNombre(u.agencia).slice(0, 30));
+  XLSX.writeFile(wb, 'Cartera_limpia_' + agNombre(u.agencia) + '_' + String(u.fechaCorte || '').replace(/\//g, '-') + '.xlsx');
+}
+
+function renderCargas() {
+  var c = (S.data && S.data.cargas) || [];
+  var h = '<thead><tr><th>Fecha de carga</th><th>Agencia</th><th>Corte</th><th>Archivo</th><th class="num">Filas</th><th class="num">Total</th><th>Cuadre</th><th>PDF</th></tr></thead><tbody>';
+  h += c.map(function (x) {
+    return '<tr><td>' + esc(x.fecha) + '</td><td>' + agNombre(x.agencia) + '</td><td>' + fechaTxt(x.corte) + '</td><td>' + esc(x.archivo) + '</td><td class="num">' + NF0.format(x.filas) +
+      '</td><td class="num">' + fmt(x.total) + '</td><td>' + (x.cuadre === 'OK' ? '<span class="st good">OK</span>' : '<span class="st critical">' + esc(x.cuadre) + '</span>') +
+      '</td><td>' + (x.url ? '<a href="' + esc(x.url) + '" target="_blank" rel="noopener">Abrir</a>' : '—') + '</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="empty">Sin cargas registradas</td></tr>';
+  $('tblCargas').innerHTML = h + '</tbody>';
+}
+
+function cambiarPinUI() {
+  var p1 = $('cfgPin').value.trim(), p2 = $('cfgPin2').value.trim();
+  if (!/^\d{4,8}$/.test(p1)) { toast('El PIN debe tener entre 4 y 8 dígitos.'); return; }
+  if (p1 !== p2) { toast('Los PIN no coinciden.'); return; }
+  busy(true, 'Guardando PIN…');
+  call('cambiarPin', S.token, $('cfgRol').value, p1).then(function () {
+    $('cfgPin').value = ''; $('cfgPin2').value = ''; toast('PIN actualizado.');
+  }).catch(function (e) { toast(e.message, 6000); }).then(function () { busy(false); });
+}
+
+function eliminarUI() {
+  if (!S.data || !S.data.corte) { toast('No hay fecha de corte seleccionada.'); return; }
+  var ag = $('delAgencia').value;
+  if (!confirm('¿Eliminar la cartera de ' + agNombre(ag) + ' con corte ' + fechaTxt(S.data.corte) + '?')) return;
+  busy(true, 'Eliminando…');
+  call('eliminarDatos', S.token, ag, S.data.corte).then(function (n) { toast(n + ' registros eliminados.'); return cargarDatos(); })
+    .catch(function (e) { toast(e.message, 6000); }).then(function () { busy(false); });
+}
+
+/* ------------------------------------------------------------ inicio */
+initFiltros();
+initCarga();
+(function () {
+  var tk = store('cartera_token'), rol = store('cartera_rol');
+  if (tk && rol) { S.token = tk; S.rol = rol; entrar(); }
+})();
+</script>

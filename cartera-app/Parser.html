@@ -1,0 +1,100 @@
+<script>
+/* Limpieza de los PDF "CARTERA VENCIDA" de FENIX 2.1 (se ejecuta en el navegador con pdf.js).
+ * - Reconstruye las líneas por posición del texto; quita encabezados, filas vacías y la fila "Totales".
+ * - Descarta las columnas vacías del reporte (Cu, CO, Fecha, Vencim).
+ * - Separa NIT (con sufijo -n de sucursal/DV) del nombre; respeta valores negativos.
+ * - Valida que la suma calculada cuadre con la fila "Totales" del PDF. */
+var NUM_RE = /-?\d{1,3}(?:,\d{3})*\.\d{2}/g;
+var TAIL_RE = /((?:\s*-?\d{1,3}(?:,\d{3})*\.\d{2})+)\s*$/;
+function toNum(s){ return Math.round(parseFloat(s.replace(/,/g,''))*100)/100; }
+function detectAgencia(t){
+  t = t.toUpperCase();
+  if (/BUCARAMANGA|BMANGA|ORIENTE/.test(t)) return 'BUCARAMANGA';
+  if (/CUCUTA|CÚCUTA/.test(t)) return 'CUCUTA';
+  if (/NEIVA|\bNVA\b|_NVA/.test(t)) return 'NEIVA';
+  if (/YOPAL|CASANARE/.test(t)) return 'CASANARE';
+  return '';
+}
+function pageLines(items){
+  var rows=[];
+  items.forEach(function(it){
+    if(!it.str || !it.str.trim()) return;
+    var x=it.transform[4], y=it.transform[5];
+    var r=null;
+    for(var i=0;i<rows.length;i++){ if(Math.abs(rows[i].y-y)<2.5){ r=rows[i]; break; } }
+    if(!r){ r={y:y, items:[]}; rows.push(r); }
+    r.items.push({x:x, w:it.width||0, s:it.str});
+  });
+  rows.sort(function(a,b){ return b.y-a.y; });
+  return rows.map(function(r){
+    r.items.sort(function(a,b){ return a.x-b.x; });
+    var out='', end=null;
+    r.items.forEach(function(it){
+      if(end!==null) out += (it.x-end>0.5)?' ':'';
+      out += it.s; end = it.x+it.w;
+    });
+    return out.replace(/\s+/g,' ').trim();
+  });
+}
+function parseLines(lines){
+  var res={titulo:'', agencia:'', fechaCorte:'', filas:[], totalesPdf:null, alertas:[], descartadas:0};
+  lines.forEach(function(line, idx){
+    if(!line) { res.descartadas++; return; }
+    var m;
+    if((m=line.match(/Fecha de Corte:\s*(\d{2}\/\d{2}\/\d{4})/i))){ res.fechaCorte=m[1]; res.descartadas++; return; }
+    if(/^(Fecha:|Observaciones|Filtros:|DOCUMENTO|CARTERA VENCIDA|P[aá]gina)/i.test(line) || /FENIX/i.test(line)){
+      if(!res.titulo){ var t=line.replace(/Fecha:\s*\S+/i,'').replace(/FENIX\s*[\d.]+/i,'').replace(/CARTERA VENCIDA|P[aá]gina\s*\d+/ig,'').trim(); if(/CONANTIOQ|CONSORCIO/i.test(t)) res.titulo=t; }
+      if(/CONANTIOQ|CONSORCIO/i.test(line) && !res.titulo){ res.titulo=line; }
+      res.descartadas++; return;
+    }
+    if(/^(CONANTIOQ|CONSORCIO)/i.test(line)){ if(!res.titulo) res.titulo=line; res.descartadas++; return; }
+    var tail=line.match(TAIL_RE);
+    if(/^Totales/i.test(line)){
+      if(tail){ var tn=tail[1].match(NUM_RE).map(toNum); if(tn.length>=6) res.totalesPdf=tn.slice(-6); }
+      res.descartadas++; return;
+    }
+    if(!tail){ res.descartadas++; if(line.length>3) res.alertas.push('Línea sin valores ignorada: '+line); return; }
+    var nums=tail[1].match(NUM_RE).map(toNum);
+    var head=line.slice(0, tail.index).trim();
+    if(!head){ res.alertas.push('Fila sin NIT/nombre: '+line); return; }
+    if(nums.length!==6){ res.alertas.push('Fila con '+nums.length+' valores (se esperaban 6): '+line); if(nums.length<6) return; nums=nums.slice(-6); }
+    var sp=head.indexOf(' ');
+    var nit = sp<0? head : head.slice(0,sp);
+    var nombre = sp<0? '' : head.slice(sp+1).trim();
+    var mm = nit.match(/^(.*?)-(\d{1,3})$/);
+    var nitBase = mm? mm[1] : nit, suc = mm? mm[2] : '';
+    var sumaEd = Math.round((nums[0]+nums[1]+nums[2]+nums[3]+nums[4])*100)/100;
+    if(Math.abs(sumaEd-nums[5])>1) res.alertas.push('Total de fila no cuadra ('+nit+'): edades='+sumaEd+' total='+nums[5]);
+    res.filas.push({nit:nit, nitBase:nitBase, sucursal:suc, nombre:nombre, porVencer:nums[0], d30:nums[1], d60:nums[2], d90:nums[3], d120:nums[4], total:nums[5]});
+  });
+  if(!res.agencia) res.agencia=detectAgencia(res.titulo);
+  return res;
+}
+
+async function leerPdfFenix(file){
+  var buf = await file.arrayBuffer();
+  var bytes = new Uint8Array(buf);
+  var doc = await pdfjsLib.getDocument({ data: bytes.slice() }).promise;
+  var lineas = [];
+  for (var i = 1; i <= doc.numPages; i++) {
+    var tc = await (await doc.getPage(i)).getTextContent();
+    lineas = lineas.concat(pageLines(tc.items));
+  }
+  var r = parseLines(lineas);
+  r.paginas = doc.numPages;
+  r.archivo = file.name;
+  r.lineasLeidas = lineas.length;
+  var k = ['porVencer','d30','d60','d90','d120','total'];
+  r.totalesCalc = k.map(function(c){ return Math.round(r.filas.reduce(function(s,x){ return s + x[c]; }, 0) * 100) / 100; });
+  r.cuadra = !!r.totalesPdf && r.totalesCalc.every(function(v, j){ return Math.abs(v - r.totalesPdf[j]) < 0.05; });
+  if (!r.agencia) r.agencia = detectAgencia(file.name);
+  r.base64 = bytesToBase64(bytes);
+  return r;
+}
+
+function bytesToBase64(bytes){
+  var bin = '', chunk = 0x8000;
+  for (var i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+}
+</script>

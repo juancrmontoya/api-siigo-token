@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Informe de Cartera</title>
+  <?!= include('Styles'); ?>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</head>
+<body>
+
+<!-- ===================== INGRESO ===================== -->
+<section id="login">
+  <div class="login-card">
+    <div class="logo">CA</div>
+    <h1>CONSORCIO ANTIOQUEÑO DEL ORIENTE</h1>
+    <h2>Informe de Cartera por Edades</h2>
+    <form id="loginForm" autocomplete="off">
+      <input id="pin" class="pin-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+             placeholder="••••" aria-label="PIN de acceso" autofocus>
+      <button class="btn primary block" type="submit" id="btnLogin">Ingresar</button>
+      <p class="err" id="loginErr"></p>
+    </form>
+    <div class="login-foot">Contadora: Mercedes Uribe Reyes · Fuente: FENIX 2.1</div>
+  </div>
+</section>
+
+<!-- ===================== APLICACIÓN ===================== -->
+<section id="app" class="hidden">
+  <header class="top">
+    <div>
+      <div class="t1">CONSORCIO ANTIOQUEÑO DEL ORIENTE</div>
+      <div class="t2">Informe de Cartera · Contadora: Mercedes Uribe Reyes</div>
+    </div>
+    <div class="sp"></div>
+    <span class="badge-user" id="userBadge"></span>
+    <button class="btn" id="btnLogout" type="button">Salir</button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="dash" class="on">Dashboard</button>
+    <button data-tab="detalle">Detalle de cartera</button>
+    <button data-tab="carga" data-admin="1">Cargar PDF</button>
+    <button data-tab="historial" data-admin="1">Historial de cargas</button>
+    <button data-tab="config" data-admin="1">Configuración</button>
+  </nav>
+
+  <main>
+    <!-- Filtros comunes a Dashboard y Detalle -->
+    <div class="filters" id="filters">
+      <div class="f-group">
+        <label for="fCorte">Fecha de corte</label>
+        <select id="fCorte"></select>
+      </div>
+      <div class="f-group">
+        <label>Agencia</label>
+        <div class="seg" id="fAgencia"></div>
+      </div>
+      <div class="f-group">
+        <label>Edad de la cartera</label>
+        <div class="seg" id="fEdad">
+          <button data-v="all" class="on">Toda</button>
+          <button data-v="venc">Vencida</button>
+          <button data-v="90">≥ 90 días</button>
+          <button data-v="120">120 días</button>
+        </div>
+      </div>
+      <div class="f-group">
+        <label for="fBuscar">Cliente / NIT</label>
+        <input id="fBuscar" type="search" placeholder="Buscar…">
+      </div>
+      <label class="chk"><input type="checkbox" id="fFavor" checked> Incluir saldos a favor</label>
+      <div class="f-actions">
+        <button class="btn" id="btnExcel" type="button">⬇ Excel</button>
+        <button class="btn primary" id="btnPdf" type="button">⬇ Dashboard PDF</button>
+      </div>
+    </div>
+
+    <!-- ===== DASHBOARD ===== -->
+    <div id="tab-dash">
+      <div id="dashEmpty" class="card empty hidden"></div>
+      <div id="dashBody">
+        <div class="report-head pdf-block">
+          <div class="rh-main">
+            <div class="rh-emp">CONSORCIO ANTIOQUEÑO DEL ORIENTE</div>
+            <div class="rh-sub">Informe de Cartera por Edades · Contadora: <b>Mercedes Uribe Reyes</b></div>
+          </div>
+          <div class="rh-meta">
+            <b>Fecha de corte</b><span id="rhCorte"></span>
+            <b>Agencias</b><span id="rhAg"></span>
+            <b>Filtro de edad</b><span id="rhEdad"></span>
+            <b>Fuente</b><span>FENIX 2.1</span>
+          </div>
+        </div>
+
+        <div class="kpis pdf-block" id="kpis"></div>
+
+        <div class="grid">
+          <div class="card c-5 pdf-block">
+            <h3>Estructura de la cartera por edades</h3>
+            <div class="sub" id="subEdades">Saldo por rango de vencimiento y participación</div>
+            <div class="chart-box"><canvas id="chEdades"></canvas></div>
+          </div>
+          <div class="card c-7 pdf-block">
+            <h3>Cartera por agencia y edad</h3>
+            <div class="sub">Saldo apilado por rango de vencimiento</div>
+            <div class="legend" id="lgEdades"></div>
+            <div class="chart-box"><canvas id="chAgencias"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card c-12 pdf-block">
+            <h3>Cuadro de edades por agencia</h3>
+            <div class="sub">Valores en pesos y % sobre el total de cada agencia · el color indica la concentración</div>
+            <div class="tbl-wrap"><table class="tbl" id="tblMatriz"></table></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card c-4 pdf-block">
+            <h3>Participación por agencia</h3>
+            <div class="sub" id="subPart">Sobre la cartera filtrada</div>
+            <div class="legend" id="lgPart"></div>
+            <div class="chart-box"><canvas id="chPart"></canvas></div>
+          </div>
+          <div class="card c-8 pdf-block">
+            <h3>Top 10 deudores</h3>
+            <div class="sub">Consolidado por NIT en todas las agencias seleccionadas</div>
+            <div class="chart-box"><canvas id="chTop"></canvas></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card c-12 pdf-block">
+            <h3>Principales deudores · análisis de Pareto y riesgo</h3>
+            <div class="sub">Top 20 clientes consolidados por NIT · riesgo según el peso de la cartera ≥ 90 días en su saldo</div>
+            <div class="tbl-wrap"><table class="tbl" id="tblTop"></table></div>
+          </div>
+        </div>
+
+        <div class="grid">
+          <div class="card c-12 pdf-block">
+            <h3>Hallazgos y recomendaciones</h3>
+            <div class="sub">Generados automáticamente a partir de los datos filtrados</div>
+            <ul class="insights" id="insights"></ul>
+            <div class="foot-note" id="footNote"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== DETALLE ===== -->
+    <div id="tab-detalle" class="hidden">
+      <div class="card">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+          <h3 style="margin:0">Detalle de cartera por cliente</h3>
+          <span class="muted small" id="detInfo"></span>
+          <span style="flex:1"></span>
+          <label class="chk small">Vista
+            <select id="detVista" style="border:1px solid var(--line);border-radius:6px;padding:4px">
+              <option value="reg">Por registro (NIT + agencia)</option>
+              <option value="nit">Consolidado por NIT</option>
+            </select>
+          </label>
+        </div>
+        <div class="tbl-wrap" style="max-height:640px"><table class="tbl" id="tblDetalle"></table></div>
+        <div class="pager" id="pager"></div>
+      </div>
+    </div>
+
+    <!-- ===== CARGA (solo administrador) ===== -->
+    <div id="tab-carga" class="hidden">
+      <div class="card">
+        <h3>Cargar informes de cartera (PDF de FENIX 2.1)</h3>
+        <div class="sub">Reporte “CARTERA VENCIDA”. Puede seleccionar varios archivos; la agencia se detecta del encabezado y puede corregirla.
+          Al guardar, se reemplazan los datos de esa agencia para la misma fecha de corte.</div>
+        <div class="filters" style="box-shadow:none;margin:0 0 12px">
+          <div class="f-group">
+            <label for="upAgencia">Agencia (si no se detecta)</label>
+            <select id="upAgencia"></select>
+          </div>
+          <label class="chk"><input type="checkbox" id="upGuardarPdf" checked> Archivar el PDF original en Drive</label>
+        </div>
+        <div class="drop" id="drop">
+          <input type="file" id="file" accept="application/pdf,.pdf" multiple class="hidden">
+          <div style="font-size:28px">📄</div>
+          <b>Arrastre aquí los PDF o haga clic para seleccionarlos</b>
+          <div class="muted small">Bucaramanga · Cúcuta · Casanare · Neiva</div>
+        </div>
+        <div id="uploads"></div>
+      </div>
+    </div>
+
+    <!-- ===== HISTORIAL (solo administrador) ===== -->
+    <div id="tab-historial" class="hidden">
+      <div class="card">
+        <h3>Historial de cargas</h3>
+        <div class="sub">Cada carga queda registrada con su cuadre contra los totales del PDF.</div>
+        <div class="tbl-wrap"><table class="tbl" id="tblCargas"></table></div>
+      </div>
+    </div>
+
+    <!-- ===== CONFIGURACIÓN (solo administrador) ===== -->
+    <div id="tab-config" class="hidden">
+      <div class="grid">
+        <div class="card c-6">
+          <h3>Cambiar PIN de acceso</h3>
+          <div class="sub">Entre 4 y 8 dígitos. Los dos usuarios deben tener PIN distintos.</div>
+          <div class="filters" style="box-shadow:none;margin:0">
+            <div class="f-group">
+              <label for="cfgRol">Usuario</label>
+              <select id="cfgRol">
+                <option value="ADMIN">Administrador</option>
+                <option value="CONTADORA">Contadora · Mercedes Uribe Reyes</option>
+              </select>
+            </div>
+            <div class="f-group">
+              <label for="cfgPin">Nuevo PIN</label>
+              <input id="cfgPin" type="password" inputmode="numeric" maxlength="8">
+            </div>
+            <div class="f-group">
+              <label for="cfgPin2">Confirmar PIN</label>
+              <input id="cfgPin2" type="password" inputmode="numeric" maxlength="8">
+            </div>
+            <button class="btn primary" id="btnPin" type="button">Guardar PIN</button>
+          </div>
+        </div>
+        <div class="card c-6">
+          <h3>Eliminar datos de una agencia</h3>
+          <div class="sub">Borra la cartera de una agencia en la fecha de corte seleccionada arriba.</div>
+          <div class="filters" style="box-shadow:none;margin:0">
+            <div class="f-group">
+              <label for="delAgencia">Agencia</label>
+              <select id="delAgencia"></select>
+            </div>
+            <button class="btn danger" id="btnDel" type="button">Eliminar</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</section>
+
+<div id="overlay" class="overlay hidden"><div class="spin"></div><span id="overlayTxt">Cargando…</span></div>
+<div id="toast" class="toast hidden"></div>
+
+<?!= include('Parser'); ?>
+<?!= include('App'); ?>
+</body>
+</html>
