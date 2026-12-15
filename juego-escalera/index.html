@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>La Escalera del Millón</title>
+<meta name="claude:search" content="Juego web de preguntas y respuestas estilo concurso de televisión: 15 preguntas de dificultad creciente, escalera de premios con niveles asegurados y comodines 50:50, llamada y público. Incluye un editor para cambiar las preguntas, los premios, la moneda y las reglas, con importación desde JSON o CSV. Escenario nocturno en verde azulado con luces de reflector y acentos coral.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a2b2f;--bg2:#0f3a3f;--panel:#13474d;--line:#2a6a70;--ink:#f2fbf9;--mute:#a9cfcb;--acc:#ff6a4d;--gold:#ffd23f;--ok:#3ddc97;--bad:#ff4d6d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Archivo,Inter,sans-serif;line-height:1.05;margin:0}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:10px 18px;background:var(--panel);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.4;cursor:not-allowed}
+.pri{background:var(--acc);color:#2a0a03;font-family:Archivo,sans-serif;font-weight:800}
+.ghost{background:transparent;border:1.5px solid var(--line)}
+input,select,textarea{background:#0b3236;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;font-size:16px;width:100%}
+textarea{min-height:90px;resize:vertical}
+label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
+.wrap{max-width:1240px;margin:0 auto;padding:0 max(16px,4vw)}
+.top{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px max(16px,4vw);border-bottom:1px solid #1d5257;background:#082427}
+.top h1{font-size:20px;font-weight:800}
+.top nav{display:flex;gap:8px;flex-wrap:wrap}
+.hide{display:none!important}
+
+/* stage */
+.stage{position:relative;overflow:hidden;background:radial-gradient(ellipse 70% 55% at 50% 0%,#1f6a70 0%,var(--bg) 70%)}
+.stage svg.beams{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.stage>.wrap{position:relative}
+
+/* start */
+#start .hero{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:32px;align-items:center;padding-block:clamp(28px,6vw,72px)}
+#start h2{font-size:clamp(36px,6vw,58px);font-weight:800}
+#start p{color:var(--mute);max-width:56ch}
+.rules{display:grid;gap:10px;margin:18px 0 24px;padding:0;list-style:none}
+.rules li{display:flex;gap:10px;align-items:flex-start}
+.rules b{color:var(--gold)}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--acc);margin-top:8px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.warn{color:var(--gold);font-size:14px;margin-top:10px}
+.podium{width:100%;max-width:440px;justify-self:center}
+
+/* game */
+#game .grid{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;padding-block:24px 40px}
+.hud{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.life{display:flex;gap:10px}
+.life button{width:64px;height:48px;padding:0;border-radius:24px;background:#0b3236;border:2px solid var(--line);font-family:Archivo,sans-serif;font-weight:800;font-size:15px;display:grid;place-items:center}
+.life button svg{width:26px;height:26px}
+.life button.used{opacity:.35;text-decoration:line-through}
+.timer{font-family:Archivo,sans-serif;font-weight:800;font-size:22px;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;border:3px solid var(--gold)}
+.timer.low{border-color:var(--bad);color:var(--bad)}
+.qbox{background:linear-gradient(180deg,#165258,#0f3d42);border:2px solid var(--line);border-radius:18px;padding:clamp(18px,3vw,30px);text-align:center;box-shadow:0 18px 40px #0006}
+.qmeta{font-size:14px;color:var(--mute);margin-bottom:8px}
+.qtext{font-family:Archivo,sans-serif;font-weight:700;font-size:clamp(20px,2.6vw,28px);line-height:1.2}
+.answers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:16px}
+.ans{display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;padding:12px 16px;border-radius:16px;background:#0e383d;border:2px solid var(--line);font-size:17px;font-weight:500;transition:background .2s,border-color .2s}
+.ans:hover:not(:disabled){border-color:var(--acc)}
+.ans .k{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:var(--acc);color:#2a0a03;font-family:Archivo,sans-serif;font-weight:800}
+.ans.gone{visibility:hidden}
+.ans.lock{background:#5a4a0c;border-color:var(--gold)}
+.ans.ok{background:#0f5c3d;border-color:var(--ok)}
+.ans.bad{background:#6b1626;border-color:var(--bad)}
+.ans.ok .k{background:var(--ok)}.ans.bad .k{background:var(--bad)}
+.ans:disabled{opacity:1;cursor:default}
+.helper{margin-top:16px;background:#0b3236;border:1.5px dashed var(--line);border-radius:14px;padding:14px 16px}
+.bars{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;height:150px;margin-top:8px}
+.bar{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px;font-weight:600}
+.bar i{display:block;width:70%;background:var(--gold);border-radius:6px 6px 0 0;transition:height .8s}
+.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+
+.ladder{list-style:none;margin:0;padding:10px;background:#082427;border:2px solid var(--line);border-radius:18px;display:flex;flex-direction:column-reverse;gap:2px;align-self:start}
+.ladder li{display:flex;justify-content:space-between;gap:8px;padding:5px 12px;border-radius:8px;font-variant-numeric:tabular-nums;font-size:15px;color:var(--mute)}
+.ladder li .n{width:2.2em;color:#6fa6a1}
+.ladder li.safe{color:var(--ink);font-weight:700}
+.ladder li.safe .p::after{content:" ●";color:var(--gold);font-size:11px;vertical-align:middle}
+.ladder li.done{color:#7fc7ad}
+.ladder li.cur{background:var(--acc);color:#2a0a03;font-weight:800}
+.ladder li.cur .n{color:#2a0a03}
+.mini{display:none}
+
+/* dialog */
+.modal{position:fixed;inset:0;background:#021012cc;display:grid;place-items:center;padding:16px;z-index:20}
+.card{background:var(--bg2);border:2px solid var(--line);border-radius:20px;padding:24px;max-width:440px;width:100%;text-align:center;box-shadow:0 30px 60px #000a}
+.card h3{font-size:26px;margin-bottom:10px}
+.card .big{font-family:Archivo,sans-serif;font-weight:800;font-size:clamp(30px,8vw,44px);color:var(--gold);margin:8px 0 4px}
+.card p{color:var(--mute);margin:6px 0 16px}
+
+/* editor */
+#editor{padding-block:24px 48px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0 18px;border-bottom:1px solid var(--line)}
+.tabs button{background:transparent;border-radius:10px 10px 0 0;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--panel);color:var(--ink)}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.box{background:var(--bg2);border:1.5px solid var(--line);border-radius:16px;padding:18px}
+.box h3{font-size:20px;margin-bottom:12px}
+.f{margin-bottom:12px}
+.opts{display:grid;gap:8px}
+.opt{display:grid;grid-template-columns:44px minmax(0,1fr);gap:8px;align-items:center}
+.opt input[type=radio]{width:22px;height:22px;accent-color:var(--ok);justify-self:center}
+.qlist{list-style:none;margin:0;padding:0;display:grid;gap:8px;max-height:620px;overflow:auto}
+.qlist li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;background:#0b3236;border:1px solid var(--line);border-radius:12px;padding:8px 10px 8px 14px}
+.qlist li.sel{border-color:var(--acc)}
+.qlist .t{font-size:15px}
+.qlist .s{font-size:13px;color:var(--mute)}
+.pill{display:inline-block;padding:1px 8px;border-radius:99px;font-size:13px;font-weight:600;margin-right:6px}
+.d1{background:#1f6b4f}.d2{background:#7a5d12}.d3{background:#7a2232}
+.lad{display:grid;gap:6px}
+.lad .r{display:grid;grid-template-columns:2.5em minmax(0,1fr) auto;gap:8px;align-items:center}
+.lad .r label{margin:0;display:flex;gap:6px;align-items:center;color:var(--ink);font-size:14px}
+.chk{display:flex;gap:10px;align-items:center;margin-bottom:10px;color:var(--ink);font-size:16px}
+.chk input{width:22px;height:22px;accent-color:var(--acc)}
+.note{font-size:14px;color:var(--mute)}
+code{background:#0b3236;padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--gold);color:#2a2000;padding:10px 18px;border-radius:99px;font-weight:600;z-index:30}
+
+@media(max-width:860px){
+ #start .hero{grid-template-columns:minmax(0,1fr)}
+ .podium{max-width:300px;order:-1}
+ #game .grid{grid-template-columns:minmax(0,1fr)}
+ .ladder{display:none}
+ .mini{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:15px;color:var(--mute);margin-bottom:12px}
+ .mini b{color:var(--gold)}
+ .cols{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:520px){.top nav button{padding:8px 12px;font-size:14px}.top h1{font-size:17px}.answers{grid-template-columns:minmax(0,1fr)}.life button{width:56px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@keyframes pulse{50%{box-shadow:0 0 0 6px #ffd23f44}}
+.ans.lock{animation:pulse 1s infinite}
+</style>
+</head>
+<body>
+<header class="top">
+ <h1 id="brand">La Escalera del Millón</h1>
+ <nav>
+  <button class="ghost" id="nav-play">Jugar</button>
+  <button class="ghost" id="nav-edit">Preguntas y reglas</button>
+ </nav>
+</header>
+
+<main>
+<!-- START -->
+<section id="start" class="stage">
+ <svg class="beams" viewBox="0 0 1000 600" preserveAspectRatio="none" aria-hidden="true">
+  <defs><linearGradient id="bm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+  <polygon points="140,0 200,0 420,600 0,600" fill="url(#bm)"/>
+  <polygon points="800,0 860,0 1000,600 580,600" fill="url(#bm)"/>
+  <polygon points="470,0 530,0 680,600 320,600" fill="url(#bm)" opacity=".6"/>
+ </svg>
+ <div class="wrap hero">
+  <div>
+   <h2 id="s-title">La Escalera del Millón</h2>
+   <p id="s-sub">Responde preguntas cada vez más difíciles y sube peldaño a peldaño hasta el premio mayor.</p>
+   <ul class="rules" id="s-rules"></ul>
+   <div class="row">
+    <button class="pri" id="btn-start">Empezar a jugar</button>
+    <button class="ghost" id="btn-edit2">Editar preguntas</button>
+   </div>
+   <div class="warn" id="s-warn"></div>
+  </div>
+  <svg class="podium" viewBox="0 0 400 360" role="img" aria-label="Atril del concursante bajo un reflector">
+   <defs>
+    <linearGradient id="spot" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff6c9" stop-opacity=".55"/><stop offset="1" stop-color="#fff6c9" stop-opacity="0"/></linearGradient>
+    <linearGradient id="pod" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff835f"/><stop offset="1" stop-color="#e04a2d"/></linearGradient>
+    <linearGradient id="scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f7a80"/><stop offset="1" stop-color="#0c3a3f"/></linearGradient>
+   </defs>
+   <polygon points="170,0 230,0 330,330 70,330" fill="url(#spot)"/>
+   <ellipse cx="200" cy="330" rx="150" ry="22" fill="#05191b"/>
+   <ellipse cx="200" cy="326" rx="120" ry="14" fill="#ffd23f" opacity=".18"/>
+   <!-- ladder steps behind -->
+   <g fill="#1b5a60">
+    <rect x="40" y="250" width="70" height="14" rx="4"/><rect x="58" y="214" width="62" height="14" rx="4"/><rect x="76" y="178" width="54" height="14" rx="4"/><rect x="94" y="142" width="46" height="14" rx="4"/>
+    <rect x="290" y="250" width="70" height="14" rx="4"/><rect x="280" y="214" width="62" height="14" rx="4"/><rect x="270" y="178" width="54" height="14" rx="4"/><rect x="260" y="142" width="46" height="14" rx="4"/>
+   </g>
+   <rect x="94" y="142" width="46" height="5" rx="2" fill="#ffd23f"/><rect x="260" y="142" width="46" height="5" rx="2" fill="#ffd23f"/>
+   <!-- podium -->
+   <path d="M120 170 H280 L262 322 H138 Z" fill="url(#pod)"/>
+   <path d="M262 322 L280 170 H292 L272 322 Z" fill="#b8361e"/>
+   <rect x="108" y="150" width="196" height="26" rx="8" fill="#ffd9c9"/>
+   <rect x="108" y="170" width="196" height="6" rx="3" fill="#d9a693"/>
+   <rect x="150" y="196" width="100" height="62" rx="10" fill="url(#scr)" stroke="#ffd23f" stroke-width="3"/>
+   <text x="200" y="236" text-anchor="middle" font-family="Archivo,sans-serif" font-weight="800" font-size="26" fill="#ffd23f">$</text>
+   <!-- microphone -->
+   <path d="M232 150 C236 120 250 104 268 96" stroke="#0b2326" stroke-width="5" fill="none" stroke-linecap="round"/>
+   <ellipse cx="272" cy="92" rx="11" ry="9" fill="#2b2b2b"/><ellipse cx="269" cy="89" rx="4" ry="3" fill="#777"/>
+   <!-- stars -->
+   <g fill="#ffd23f"><circle cx="60" cy="60" r="3"/><circle cx="340" cy="40" r="2.5"/><circle cx="320" cy="96" r="2"/><circle cx="90" cy="110" r="2"/></g>
+  </svg>
+ </div>
+</section>
+
+<!-- GAME -->
+<section id="game" class="stage hide">
+ <div class="wrap grid">
+  <div>
+   <div class="mini" id="mini"></div>
+   <div class="hud">
+    <div class="life" id="life">
+     <button id="l-5050" title="50:50 — elimina dos respuestas incorrectas" aria-label="Comodín 50:50">50:50</button>
+     <button id="l-call" title="Llamada a un amigo" aria-label="Comodín llamada a un amigo"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1A17 17 0 0 1 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.3 0 .7-.2 1z"/></svg></button>
+     <button id="l-aud" title="Pregunta al público" aria-label="Comodín pregunta al público"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 20V11h3v9zm6.5 0V4h3v16zM17 20v-6h3v6z"/></svg></button>
+    </div>
+    <div class="timer hide" id="timer">30</div>
+   </div>
+   <div class="qbox">
+    <div class="qmeta" id="qmeta"></div>
+    <div class="qtext" id="qtext"></div>
+   </div>
+   <div class="answers" id="answers"></div>
+   <div class="helper hide" id="helper"></div>
+   <div class="actions" id="actions"></div>
+  </div>
+  <ol class="ladder" id="ladder" aria-label="Escalera de premios"></ol>
+ </div>
+</section>
+
+<!-- EDITOR -->
+<section id="editor" class="hide">
+ <div class="wrap">
+  <h2 style="font-size:clamp(30px,4vw,40px)">Preguntas y reglas</h2>
+  <p class="note">Todo se guarda en este navegador. Usa Exportar para llevar tu banco de preguntas a otro equipo.</p>
+  <div class="tabs" role="tablist">
+   <button role="tab" id="t-q" aria-selected="true">Preguntas</button>
+   <button role="tab" id="t-c" aria-selected="false">Premios y reglas</button>
+   <button role="tab" id="t-io" aria-selected="false">Importar / exportar</button>
+  </div>
+
+  <div id="p-q" class="cols">
+   <div class="box">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+     <h3 id="q-count" style="margin:0">Banco</h3>
+     <button class="pri" id="q-new">Nueva pregunta</button>
+    </div>
+    <div class="row" style="margin-bottom:12px">
+     <input id="q-search" placeholder="Buscar pregunta o categoría" style="flex:1 1 180px">
+     <select id="q-filter" style="flex:0 1 150px">
+      <option value="0">Todas</option><option value="1">Fácil</option><option value="2">Media</option><option value="3">Difícil</option>
+     </select>
+    </div>
+    <ul class="qlist" id="q-list"></ul>
+   </div>
+   <form class="box" id="q-form">
+    <h3 id="q-ftitle">Nueva pregunta</h3>
+    <div class="f"><label for="f-q">Pregunta</label><textarea id="f-q" required></textarea></div>
+    <label>Opciones (marca la correcta)</label>
+    <div class="opts" id="f-opts"></div>
+    <div class="row" style="margin-top:12px">
+     <div class="f" style="flex:1 1 140px"><label for="f-d">Dificultad</label>
+      <select id="f-d"><option value="1">Fácil</option><option value="2">Media</option><option value="3">Difícil</option></select></div>
+     <div class="f" style="flex:2 1 180px"><label for="f-cat">Categoría</label><input id="f-cat" placeholder="Ej. Geografía"></div>
+    </div>
+    <div class="row">
+     <button class="pri" type="submit">Guardar</button>
+     <button class="ghost" type="button" id="f-cancel">Limpiar</button>
+     <button class="ghost" type="button" id="f-del" style="margin-left:auto;color:var(--bad)">Eliminar</button>
+    </div>
+   </form>
+  </div>
+
+  <div id="p-c" class="cols hide">
+   <div class="box">
+    <h3>Escalera de premios</h3>
+    <p class="note">Una fila por pregunta, de la primera a la última. Marca los niveles asegurados: si el jugador falla, se lleva el último que haya superado.</p>
+    <div class="lad" id="c-lad"></div>
+    <div class="row" style="margin-top:10px">
+     <button class="ghost" id="c-add">Añadir nivel</button>
+     <button class="ghost" id="c-rm">Quitar último</button>
+    </div>
+   </div>
+   <div class="box">
+    <h3>Reglas</h3>
+    <div class="f"><label for="c-title">Nombre del juego</label><input id="c-title"></div>
+    <div class="row">
+     <div class="f" style="flex:1 1 120px"><label for="c-cur">Símbolo de moneda</label><input id="c-cur"></div>
+     <div class="f" style="flex:1 1 140px"><label for="c-time">Segundos por pregunta (0 = sin límite)</label><input id="c-time" type="number" min="0" max="600"></div>
+    </div>
+    <label class="chk"><input type="checkbox" id="c-shuf"> Mezclar el orden de las opciones</label>
+    <label class="chk"><input type="checkbox" id="c-l1"> Comodín 50:50</label>
+    <label class="chk"><input type="checkbox" id="c-l2"> Comodín llamada a un amigo</label>
+    <label class="chk"><input type="checkbox" id="c-l3"> Comodín pregunta al público</label>
+    <p class="note">La dificultad sube sola: el primer tercio de la escalera usa preguntas fáciles, el segundo, medias y el último, difíciles. Si falta alguna, se toma de la dificultad más cercana.</p>
+    <div class="row"><button class="ghost" id="c-reset" style="color:var(--bad)">Restaurar valores de ejemplo</button></div>
+   </div>
+  </div>
+
+  <div id="p-io" class="cols hide">
+   <div class="box">
+    <h3>Exportar</h3>
+    <p class="note">Copia todo (preguntas y reglas) en JSON para guardarlo o pasarlo a otra persona.</p>
+    <textarea id="io-out" readonly style="min-height:260px;font-size:13px"></textarea>
+    <div class="row" style="margin-top:10px"><button class="pri" id="io-copy">Copiar JSON</button></div>
+   </div>
+   <div class="box">
+    <h3>Importar</h3>
+    <p class="note">Pega un JSON exportado, o filas desde una hoja de cálculo con este orden, separadas por tabulación o punto y coma:<br>
+    <code>pregunta ; opción A ; opción B ; opción C ; opción D ; correcta (A-D) ; dificultad (1-3) ; categoría</code></p>
+    <textarea id="io-in" style="min-height:200px;font-size:13px" placeholder="¿Cuál es la capital de Perú?;Lima;Cusco;Arequipa;Trujillo;A;1;Geografía"></textarea>
+    <div class="row" style="margin-top:10px">
+     <button class="pri" id="io-add">Añadir al banco</button>
+     <button class="ghost" id="io-rep" style="color:var(--bad)">Reemplazar el banco</button>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+</main>
+
+<div class="modal hide" id="modal"><div class="card" id="mcard"></div></div>
+<div class="toast hide" id="toast"></div>
+
+<script>
+{
+const KEY='escalera.v1';
+const L='ABCD';
+const SAMPLE_Q=[
+// fáciles
+['¿Cuál es la capital de Colombia?',['Bogotá','Medellín','Cali','Cartagena'],0,1,'Geografía'],
+['¿Cuántos días tiene un año bisiesto?',['365','366','364','360'],1,1,'Calendario'],
+['¿Qué color resulta de mezclar azul y amarillo?',['Morado','Naranja','Verde','Gris'],2,1,'Arte'],
+['¿Cuántas patas tiene una araña?',['6','8','10','12'],1,1,'Naturaleza'],
+['¿Qué planeta es conocido como el planeta rojo?',['Venus','Júpiter','Saturno','Marte'],3,1,'Ciencia'],
+['¿En qué continente está Egipto?',['Asia','África','Europa','Oceanía'],1,1,'Geografía'],
+['¿Cuál es el océano más grande del mundo?',['Pacífico','Atlántico','Índico','Ártico'],0,1,'Geografía'],
+['¿Cuántos lados tiene un hexágono?',['5','7','6','8'],2,1,'Matemáticas'],
+['¿Cuánto es 7 × 8?',['54','56','58','64'],1,1,'Matemáticas'],
+['¿Qué instrumento tiene teclas blancas y negras?',['Violín','Flauta','Tambor','Piano'],3,1,'Música'],
+['¿Cuál es la moneda oficial de Colombia?',['Peso','Sol','Bolívar','Real'],0,1,'Economía'],
+['¿Qué gas necesitamos respirar para vivir?',['Nitrógeno','Oxígeno','Helio','Hidrógeno'],1,1,'Ciencia'],
+// medias
+['¿Quién escribió «Cien años de soledad»?',['Mario Vargas Llosa','Julio Cortázar','Gabriel García Márquez','Pablo Neruda'],2,2,'Literatura'],
+['¿Cuál es el símbolo químico del oro?',['Ag','Au','Or','Go'],1,2,'Ciencia'],
+['¿En qué año llegó Cristóbal Colón a América?',['1492','1498','1500','1519'],0,2,'Historia'],
+['¿Cuántos huesos tiene el cuerpo de un adulto?',['186','206','226','256'],1,2,'Ciencia'],
+['¿Quién pintó «La noche estrellada»?',['Claude Monet','Pablo Picasso','Salvador Dalí','Vincent van Gogh'],3,2,'Arte'],
+['¿Cuál es el país más grande del mundo por superficie?',['Canadá','China','Rusia','Estados Unidos'],2,2,'Geografía'],
+['¿Cuál es la capital de Australia?',['Sídney','Canberra','Melbourne','Perth'],1,2,'Geografía'],
+['¿Cuál es el planeta más grande del sistema solar?',['Júpiter','Saturno','Neptuno','Urano'],0,2,'Ciencia'],
+['¿Qué científico formuló la teoría de la relatividad?',['Isaac Newton','Galileo Galilei','Nikola Tesla','Albert Einstein'],3,2,'Ciencia'],
+['¿Qué fecha se celebra el Día de la Independencia de Colombia?',['7 de agosto','20 de julio','12 de octubre','1 de mayo'],1,2,'Historia'],
+['¿Cuál es el río más caudaloso del mundo?',['Nilo','Misisipi','Amazonas','Yangtsé'],2,2,'Geografía'],
+['¿Cuántos jugadores por equipo hay en cancha en un partido de fútbol?',['11','10','9','12'],0,2,'Deportes'],
+// difíciles
+['¿Cuál es el elemento químico más abundante en el universo?',['Helio','Oxígeno','Hidrógeno','Carbono'],2,3,'Ciencia'],
+['¿En qué año cayó el Muro de Berlín?',['1987','1989','1991','1985'],1,3,'Historia'],
+['¿Cuál es, aproximadamente, la velocidad de la luz en el vacío?',['300.000 km/s','150.000 km/s','30.000 km/s','3.000.000 km/s'],0,3,'Ciencia'],
+['¿Qué filósofo escribió «Crítica de la razón pura»?',['Friedrich Hegel','Friedrich Nietzsche','René Descartes','Immanuel Kant'],3,3,'Filosofía'],
+['¿Cuál es el hueso más largo del cuerpo humano?',['Tibia','Fémur','Húmero','Peroné'],1,3,'Ciencia'],
+['¿En qué año se promulgó la actual Constitución Política de Colombia?',['1886','1986','1991','2001'],2,3,'Historia'],
+['¿Qué compositor escribió su Novena Sinfonía estando ya sordo?',['Ludwig van Beethoven','Wolfgang A. Mozart','Johann S. Bach','Joseph Haydn'],0,3,'Música'],
+['¿Cuál es la capital de Canadá?',['Toronto','Montreal','Vancouver','Ottawa'],3,3,'Geografía'],
+['¿Cuál es el número atómico del carbono?',['8','6','12','14'],1,3,'Ciencia'],
+['¿Quién pintó el techo de la Capilla Sixtina?',['Rafael','Leonardo da Vinci','Miguel Ángel','Sandro Botticelli'],2,3,'Arte'],
+['¿Cuál es el desierto cálido más grande del mundo?',['Sahara','Gobi','Kalahari','Atacama'],0,3,'Geografía'],
+['¿En qué año llegó el ser humano por primera vez a la Luna?',['1965','1969','1972','1961'],1,3,'Historia']
+].map(([q,o,a,d,c],i)=>({id:'s'+i,q,o,a,d,c}));
+const SAMPLE_C={title:'La Escalera del Millón',cur:'$',time:0,shuf:true,l5050:true,lcall:true,laud:true,
+ ladder:[100000,200000,300000,500000,1000000,2000000,4000000,8000000,16000000,32000000,64000000,125000000,250000000,500000000,1000000000],
+ safe:[4,9]};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const rnd=n=>Math.floor(Math.random()*n);
+const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+
+let data;
+function load(){
+ try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&Array.isArray(d.questions)&&d.config)return{config:{...SAMPLE_C,...d.config},questions:d.questions}}catch(e){}
+ return{config:clone(SAMPLE_C),questions:clone(SAMPLE_Q)};
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
+data=load();
+
+const money=v=>esc(data.config.cur)+' '+Number(v||0).toLocaleString('es-CO');
+function toast(t){const e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.add('hide'),2200)}
+
+/* ---------- views ---------- */
+let view='start';
+function show(v){
+ view=v;
+ for(const s of ['start','game','editor'])$(s).classList.toggle('hide',s!==v);
+ if(v==='start')renderStart();
+ if(v==='editor')renderEditor();
+ window.scrollTo(0,0);
+}
+
+function renderStart(){
+ const c=data.config,n=c.ladder.length;
+ $('brand').textContent=c.title;$('s-title').textContent=c.title;
+ const lifes=[c.l5050&&'50:50',c.lcall&&'llamada a un amigo',c.laud&&'pregunta al público'].filter(Boolean);
+ const safes=c.safe.filter(i=>i<n).map(i=>'la '+(i+1)).join(' y la ');
+ const rules=[
+  `<b>${n} preguntas</b> de dificultad creciente, con cuatro opciones y una sola correcta.`,
+  `Premio mayor: <b>${money(c.ladder[n-1])}</b>.`,
+  safes?`Niveles asegurados en ${safes}: si fallas, te llevas el último que hayas superado.`:'Sin niveles asegurados: si fallas, te vas sin premio.',
+  lifes.length?`Comodines, una vez cada uno: ${lifes.join(', ')}.`:'Sin comodines: solo tú y tu conocimiento.',
+  'Puedes retirarte antes de responder y llevarte lo que ya ganaste.'
+ ];
+ if(c.time>0)rules.push(`Tienes <b>${c.time} segundos</b> por pregunta.`);
+ $('s-rules').innerHTML=rules.map(r=>`<li><span class="dot"></span><span>${r}</span></li>`).join('');
+ const ok=data.questions.length>=n;
+ $('btn-start').disabled=!ok;
+ $('s-warn').textContent=ok?'':`Necesitas al menos ${n} preguntas en el banco (tienes ${data.questions.length}).`;
+}
+
+/* ---------- game ---------- */
+let G=null,tick=null;
+function tierFor(i,n){return Math.min(3,Math.floor(i*3/n)+1)}
+function buildSet(){
+ const n=data.config.ladder.length,used=new Set(),out=[];
+ for(let i=0;i<n;i++){
+  const t=tierFor(i,n);
+  let pool=[];
+  for(const dt of [0,1,-1,2,-2]){pool=data.questions.filter(q=>q.d===t+dt&&!used.has(q.id));if(pool.length)break}
+  if(!pool.length)pool=data.questions.filter(q=>!used.has(q.id));
+  const q=pool[rnd(pool.length)];used.add(q.id);
+  const order=data.config.shuf?shuffle([0,1,2,3]):[0,1,2,3];
+  out.push({q:q.q,o:order.map(k=>q.o[k]),a:order.indexOf(q.a),d:q.d,c:q.c||''});
+ }
+ return out;
+}
+function startGame(){
+ G={set:buildSet(),i:0,phase:'ask',pick:-1,hidden:[],used:{f:false,c:false,a:false},helper:'',left:data.config.time,result:null};
+ show('game');renderGame();startTimer();
+}
+function safeWon(i){let w=0;for(const s of data.config.safe)if(s<i&&data.config.ladder[s]>w)w=data.config.ladder[s];return w}
+function curWon(){return G.i>0?data.config.ladder[G.i-1]:0}
+
+function renderGame(){
+ const c=data.config,n=c.ladder.length,q=G.set[G.i];
+ $('ladder').innerHTML=c.ladder.map((p,i)=>`<li class="${c.safe.includes(i)?'safe ':''}${i<G.i?'done ':''}${i===G.i?'cur':''}"><span class="n">${i+1}</span><span class="p">${money(p)}</span></li>`).join('');
+ $('mini').innerHTML=`<span>Pregunta <b>${G.i+1}</b> de ${n}</span><span>Por <b>${money(c.ladder[G.i])}</b></span><span>Asegurado: ${money(safeWon(G.i))}</span>`;
+ $('qmeta').textContent=`Pregunta ${G.i+1} · ${['','Fácil','Media','Difícil'][q.d]||''}${q.c?' · '+q.c:''}`;
+ $('qtext').textContent=q.q;
+ const fin=G.phase==='reveal';
+ $('answers').innerHTML=q.o.map((o,k)=>{
+  let cl='ans';
+  if(G.hidden.includes(k))cl+=' gone';
+  if(G.phase==='confirm'&&k===G.pick)cl+=' lock';
+  if(G.phase==='suspense'&&k===G.pick)cl+=' lock';
+  if(fin&&k===q.a)cl+=' ok';
+  if(fin&&k===G.pick&&k!==q.a)cl+=' bad';
+  return `<button class="${cl}" data-k="${k}" ${G.phase!=='ask'||G.hidden.includes(k)?'disabled':''}><span class="k">${L[k]}</span><span>${esc(o)}</span></button>`;
+ }).join('');
+ const lk={'l-5050':['l5050','f'],'l-call':['lcall','c'],'l-aud':['laud','a']};
+ for(const [id,[cfg,u]] of Object.entries(lk)){const b=$(id);b.classList.toggle('hide',!c[cfg]);b.classList.toggle('used',G.used[u]);b.disabled=G.used[u]||G.phase!=='ask'}
+ $('helper').classList.toggle('hide',!G.helper);$('helper').innerHTML=G.helper;
+ let acts='';
+ if(G.phase==='ask')acts=`<button class="ghost" id="g-walk">Retirarme con ${money(curWon())}</button>`;
+ if(G.phase==='reveal'&&G.result==='ok')acts=`<button class="pri" id="g-next">${G.i+1>=n?'Ver premio':'Siguiente pregunta'}</button>`;
+ $('actions').innerHTML=acts;
+ const t=$('timer');t.classList.toggle('hide',!(c.time>0));t.textContent=G.left;t.classList.toggle('low',G.left<=5);
+}
+
+function startTimer(){
+ clearInterval(tick);
+ if(!(data.config.time>0))return;
+ G.left=data.config.time;
+ tick=setInterval(()=>{
+  if(!G||G.phase!=='ask'){return}
+  G.left--;
+  $('timer').textContent=G.left;$('timer').classList.toggle('low',G.left<=5);
+  if(G.left<=0){clearInterval(tick);G.pick=-1;G.phase='reveal';G.result='bad';renderGame();setTimeout(()=>endGame('time'),1400)}
+ },1000);
+}
+
+function pick(k){
+ G.pick=k;G.phase='confirm';renderGame();
+ modal(`<h3>¿Respuesta final?</h3><p>Elegiste la <b>${L[k]}</b>: ${esc(G.set[G.i].o[k])}</p>
+ <div class="row" style="justify-content:center"><button class="pri" id="m-yes">Sí, respuesta final</button><button class="ghost" id="m-no">Pensarlo mejor</button></div>`);
+ $('m-yes').onclick=()=>{closeModal();reveal()};
+ $('m-no').onclick=()=>{closeModal();G.pick=-1;G.phase='ask';renderGame()};
+}
+function reveal(){
+ clearInterval(tick);
+ G.phase='suspense';renderGame();
+ setTimeout(()=>{
+  const q=G.set[G.i];G.result=G.pick===q.a?'ok':'bad';G.phase='reveal';renderGame();
+  if(G.result==='bad')setTimeout(()=>endGame('wrong'),1600);
+  else if(G.i+1>=data.config.ladder.length)setTimeout(()=>endGame('win'),1200);
+  else if(data.config.safe.includes(G.i))toast('¡Nivel asegurado: '+data.config.cur+' '+data.config.ladder[G.i].toLocaleString('es-CO')+'!');
+ },1500);
+}
+function next(){
+ if(G.i+1>=data.config.ladder.length)return endGame('win');
+ G.i++;G.phase='ask';G.pick=-1;G.hidden=[];G.helper='';G.result=null;renderGame();startTimer();
+}
+function endGame(why){
+ clearInterval(tick);
+ const n=data.config.ladder.length;
+ let amt,h,p;
+ if(why==='win'){amt=data.config.ladder[n-1];h='¡Llegaste a la cima!';p='Respondiste todas las preguntas.'}
+ else if(why==='walk'){amt=curWon();h='Te retiras a tiempo';p=`Te llevas lo ganado hasta la pregunta ${G.i}.`}
+ else{amt=safeWon(G.i);const q=G.set[G.i];h=why==='time'?'Se acabó el tiempo':'Respuesta incorrecta';p=`La correcta era la ${L[q.a]}: ${esc(q.o[q.a])}.`}
+ G.phase='over';
+ modal(`<h3>${h}</h3><p>${p}</p><div class="big">${money(amt)}</div><p>Premio final</p>
+ <div class="row" style="justify-content:center"><button class="pri" id="m-again">Jugar otra vez</button><button class="ghost" id="m-home">Inicio</button></div>`);
+ $('m-again').onclick=()=>{closeModal();startGame()};
+ $('m-home').onclick=()=>{closeModal();G=null;show('start')};
+}
+
+/* lifelines */
+function visible(){return [0,1,2,3].filter(k=>!G.hidden.includes(k))}
+function use5050(){
+ const q=G.set[G.i];const wrong=visible().filter(k=>k!==q.a);
+ G.hidden=G.hidden.concat(shuffle(wrong).slice(0,2));G.used.f=true;G.helper='';renderGame();
+}
+function useCall(){
+ const q=G.set[G.i],vis=visible();
+ const conf=[0,.92,.75,.55][q.d]||.7;
+ const right=Math.random()<conf;
+ const guess=right?q.a:shuffle(vis.filter(k=>k!==q.a))[0]??q.a;
+ const lines=right&&Math.random()<.6?['Esa me la sé. Es la ','Estoy bastante seguro: la ']:['Uf, no estoy seguro… creo que es la ','Me suena la ','Si me toca elegir, diría la '];
+ G.used.c=true;
+ G.helper=`<b>Llamada a un amigo:</b> «${lines[rnd(lines.length)]}${L[guess]}, ${esc(q.o[guess])}.»`;
+ renderGame();
+}
+function useAud(){
+ const q=G.set[G.i],vis=visible();
+ const base=[0,70,52,38][q.d]||50;
+ const pct=[0,0,0,0];
+ let correct=Math.max(15,Math.min(92,base+rnd(21)-10));
+ if(Math.random()<(q.d===3?.25:.08)){correct=Math.max(10,correct-30)}
+ if(vis.length===2)correct=Math.min(95,correct+15);
+ pct[q.a]=correct;
+ const others=vis.filter(k=>k!==q.a);let rest=100-correct;
+ const w=others.map(()=>Math.random()+.2),sw=w.reduce((a,b)=>a+b,0);
+ others.forEach((k,j)=>pct[k]=Math.round(rest*w[j]/sw));
+ const diff=100-pct.reduce((a,b)=>a+b,0);if(others.length)pct[others[0]]+=diff;else pct[q.a]+=diff;
+ G.used.a=true;
+ G.helper=`<b>El público vota:</b><div class="bars">${[0,1,2,3].map(k=>`<div class="bar"><span>${vis.includes(k)?pct[k]+'%':''}</span><i style="height:${vis.includes(k)?pct[k]:0}%"></i><span>${L[k]}</span></div>`).join('')}</div>`;
+ renderGame();
+}
+
+/* modal */
+function modal(h){$('mcard').innerHTML=h;$('modal').classList.remove('hide');const b=$('mcard').querySelector('button');b&&b.focus()}
+function closeModal(){$('modal').classList.add('hide')}
+
+/* ---------- editor ---------- */
+let tab='q',editId=null;
+function setTab(t){tab=t;for(const k of ['q','c','io']){$('t-'+k).setAttribute('aria-selected',k===t);$('p-'+k).classList.toggle('hide',k!==t)}if(t==='io')$('io-out').value=JSON.stringify(data,null,2)}
+function renderEditor(){setTab(tab);renderList();fillForm(editId);renderConfig()}
+function renderList(){
+ const s=$('q-search').value.trim().toLowerCase(),f=+$('q-filter').value;
+ const qs=data.questions.filter(q=>(!f||q.d===f)&&(!s||(q.q+' '+(q.c||'')).toLowerCase().includes(s)));
+ const cnt=[1,2,3].map(d=>data.questions.filter(q=>q.d===d).length);
+ $('q-count').textContent=`Banco · ${data.questions.length} preguntas`;
+ $('q-list').innerHTML=`<li style="background:none;border:0;padding:0 2px"><span class="s">Fáciles ${cnt[0]} · Medias ${cnt[1]} · Difíciles ${cnt[2]}</span></li>`+
+ qs.map(q=>`<li class="${q.id===editId?'sel':''}"><div><div class="t">${esc(q.q)}</div><div class="s"><span class="pill d${q.d}">${['','Fácil','Media','Difícil'][q.d]}</span>${esc(q.c||'')} · Correcta: ${esc(q.o[q.a])}</div></div><button class="ghost" data-edit="${esc(q.id)}">Editar</button></li>`).join('');
+}
+function fillForm(id){
+ const q=data.questions.find(x=>x.id===id);editId=q?id:null;
+ $('q-ftitle').textContent=q?'Editar pregunta':'Nueva pregunta';
+ $('f-q').value=q?q.q:'';$('f-d').value=q?q.d:1;$('f-cat').value=q?q.c||'':'';
+ $('f-opts').innerHTML=[0,1,2,3].map(k=>`<div class="opt"><input type="radio" name="fa" id="fa${k}" value="${k}" ${(q?q.a:0)===k?'checked':''} aria-label="Marcar ${L[k]} como correcta"><input id="fo${k}" required placeholder="Opción ${L[k]}" value="${esc(q?q.o[k]:'')}"></div>`).join('');
+ $('f-del').classList.toggle('hide',!q);
+}
+function renderConfig(){
+ const c=data.config;
+ $('c-title').value=c.title;$('c-cur').value=c.cur;$('c-time').value=c.time;$('c-shuf').checked=c.shuf;
+ $('c-l1').checked=c.l5050;$('c-l2').checked=c.lcall;$('c-l3').checked=c.laud;
+ $('c-lad').innerHTML=c.ladder.map((p,i)=>`<div class="r"><span>${i+1}</span><input type="number" min="0" id="lp${i}" value="${p}" aria-label="Premio de la pregunta ${i+1}"><label><input type="checkbox" id="ls${i}" ${c.safe.includes(i)?'checked':''}>Asegurado</label></div>`).join('');
+}
+function readConfig(){
+ const c=data.config;
+ c.title=$('c-title').value.trim()||'La Escalera del Millón';c.cur=$('c-cur').value;
+ c.time=Math.max(0,parseInt($('c-time').value)||0);c.shuf=$('c-shuf').checked;
+ c.l5050=$('c-l1').checked;c.lcall=$('c-l2').checked;c.laud=$('c-l3').checked;
+ c.ladder=c.ladder.map((_,i)=>Math.max(0,Number($('lp'+i).value)||0));
+ c.safe=c.ladder.map((_,i)=>i).filter(i=>$('ls'+i).checked);
+ save();$('brand').textContent=c.title;
+}
+function parseImport(txt){
+ txt=txt.trim();if(!txt)throw new Error('No hay nada para importar.');
+ if(txt[0]==='{'||txt[0]==='['){
+  const j=JSON.parse(txt);const qs=Array.isArray(j)?j:j.questions;
+  if(!Array.isArray(qs))throw new Error('El JSON no trae una lista de preguntas.');
+  return{questions:qs.map(norm),config:Array.isArray(j)?null:j.config};
+ }
+ const rows=txt.split(/\r?\n/).filter(r=>r.trim());
+ return{questions:rows.map((r,i)=>{
+  const p=r.split(r.includes('\t')?'\t':';').map(x=>x.trim());
+  if(p.length<6)throw new Error(`La fila ${i+1} tiene menos de 6 columnas.`);
+  const a='ABCD'.indexOf((p[5]||'').toUpperCase());
+  if(a<0)throw new Error(`La fila ${i+1}: la columna «correcta» debe ser A, B, C o D.`);
+  return norm({q:p[0],o:p.slice(1,5),a,d:+p[6]||1,c:p[7]||''});
+ }).filter(q=>!/^pregunta$/i.test(q.q))};
+}
+let seq=Date.now();
+function norm(q){
+ const o=(q.o||q.opciones||[]).map(String);
+ if(!q.q&&q.pregunta)q.q=q.pregunta;
+ if(!q.q||o.length!==4)throw new Error('Cada pregunta necesita texto y 4 opciones.');
+ const a=Number(q.a??q.correcta);if(!(a>=0&&a<4))throw new Error('Índice de respuesta correcta inválido en: '+q.q);
+ return{id:'q'+(seq++),q:String(q.q),o,a,d:Math.min(3,Math.max(1,Number(q.d??q.dificultad)||1)),c:String(q.c??q.categoria??'')};
+}
+
+/* ---------- events ---------- */
+$('nav-play').onclick=()=>{if(G&&G.phase!=='over')show('game');else show('start')};
+$('nav-edit').onclick=$('btn-edit2').onclick=()=>show('editor');
+$('btn-start').onclick=startGame;
+$('answers').onclick=e=>{const b=e.target.closest('.ans');if(b&&!b.disabled&&G.phase==='ask')pick(+b.dataset.k)};
+$('actions').onclick=e=>{
+ if(e.target.id==='g-next')next();
+ if(e.target.id==='g-walk'){
+  modal(`<h3>¿Te retiras?</h3><p>Te llevarías ${money(curWon())} y terminaría la partida.</p><div class="row" style="justify-content:center"><button class="pri" id="m-yes">Sí, me retiro</button><button class="ghost" id="m-no">Seguir jugando</button></div>`);
+  $('m-yes').onclick=()=>{closeModal();endGame('walk')};$('m-no').onclick=closeModal;
+ }
+};
+$('l-5050').onclick=use5050;$('l-call').onclick=useCall;$('l-aud').onclick=useAud;
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&!$('modal').classList.contains('hide')&&G?.phase!=='over'){const n=$('m-no');n&&n.click()}
+ if(view==='game'&&G?.phase==='ask'&&$('modal').classList.contains('hide')){const k='abcd'.indexOf(e.key.toLowerCase());if(k>=0&&!G.hidden.includes(k)&&!e.target.closest('input,textarea'))pick(k)}
+});
+
+for(const t of ['q','c','io'])$('t-'+t).onclick=()=>setTab(t);
+$('q-search').oninput=renderList;$('q-filter').onchange=renderList;
+$('q-list').onclick=e=>{const b=e.target.closest('[data-edit]');if(b){fillForm(b.dataset.edit);renderList();$('q-form').scrollIntoView({behavior:'smooth',block:'nearest'})}};
+$('q-new').onclick=()=>{fillForm(null);renderList();$('f-q').focus()};
+$('f-cancel').onclick=()=>{fillForm(null);renderList()};
+$('q-form').onsubmit=e=>{
+ e.preventDefault();
+ const q={q:$('f-q').value.trim(),o:[0,1,2,3].map(k=>$('fo'+k).value.trim()),a:+document.querySelector('input[name=fa]:checked').value,d:+$('f-d').value,c:$('f-cat').value.trim()};
+ if(new Set(q.o).size<4)return toast('Las cuatro opciones deben ser distintas');
+ if(editId){Object.assign(data.questions.find(x=>x.id===editId),q);toast('Pregunta actualizada')}
+ else{q.id='q'+(seq++);data.questions.push(q);editId=q.id;toast('Pregunta añadida')}
+ save();renderList();fillForm(editId);
+};
+let lastDel=null;
+$('f-del').onclick=()=>{
+ const i=data.questions.findIndex(x=>x.id===editId);if(i<0)return;
+ lastDel={q:data.questions[i],i};data.questions.splice(i,1);save();fillForm(null);renderList();
+ const t=$('toast');t.innerHTML='Pregunta eliminada · <u style="cursor:pointer" id="undo">Deshacer</u>';t.classList.remove('hide');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.add('hide'),5000);
+ $('undo').onclick=()=>{if(lastDel){data.questions.splice(lastDel.i,0,lastDel.q);save();renderList();lastDel=null;t.classList.add('hide')}};
+};
+$('p-c').addEventListener('input',readConfig);$('p-c').addEventListener('change',readConfig);
+$('c-add').onclick=()=>{readConfig();const l=data.config.ladder;l.push((l[l.length-1]||0)*2||1000);save();renderConfig()};
+$('c-rm').onclick=()=>{readConfig();if(data.config.ladder.length<=3)return toast('Mínimo 3 niveles');data.config.ladder.pop();data.config.safe=data.config.safe.filter(i=>i<data.config.ladder.length);save();renderConfig()};
+$('c-reset').onclick=()=>{
+ modal(`<h3>¿Restaurar ejemplo?</h3><p>Se reemplazarán tus preguntas y reglas por las de ejemplo.</p><div class="row" style="justify-content:center"><button class="pri" id="m-yes">Restaurar</button><button class="ghost" id="m-no">Cancelar</button></div>`);
+ $('m-yes').onclick=()=>{closeModal();data={config:clone(SAMPLE_C),questions:clone(SAMPLE_Q)};save();editId=null;renderEditor();toast('Valores de ejemplo restaurados')};$('m-no').onclick=closeModal;
+};
+$('io-copy').onclick=async()=>{const t=$('io-out');try{await navigator.clipboard.writeText(t.value);toast('JSON copiado')}catch(e){t.select();toast('Selecciona y copia con Ctrl+C')}};
+function doImport(replace){
+ try{
+  const r=parseImport($('io-in').value);
+  if(!r.questions.length)throw new Error('No se encontraron preguntas.');
+  data.questions=replace?r.questions:data.questions.concat(r.questions);
+  if(replace&&r.config)data.config={...SAMPLE_C,...r.config};
+  save();$('io-in').value='';renderList();setTab('io');toast(r.questions.length===1?"1 pregunta importada":`${r.questions.length} preguntas importadas`);
+ }catch(e){toast(e.message)}
+}
+$('io-add').onclick=()=>doImport(false);$('io-rep').onclick=()=>doImport(true);
+
+/* ---------- boot ---------- */
+function start(s){
+ if(s&&s.G&&s.G.phase&&s.G.phase!=='over'){G=s.G;if(G.phase!=='ask'&&G.phase!=='reveal'){G.phase='ask';G.pick=-1}show('game');renderGame();if(G.phase==='ask')startTimer()}
+ else show(s&&s.view==='editor'?'editor':'start');
+}
+window.claude?.hot?.snapshot?.(()=>({view,G}));
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
