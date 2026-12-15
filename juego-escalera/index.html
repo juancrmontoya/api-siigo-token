@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>La Escalera del Millón</title>
-<meta name="claude:search" content="Juego web de preguntas y respuestas estilo concurso de televisión: 15 preguntas de dificultad creciente, escalera de premios con niveles asegurados y comodines 50:50, llamada y público. Incluye un editor para cambiar las preguntas, los premios, la moneda y las reglas, con importación desde JSON o CSV. Escenario nocturno en verde azulado con luces de reflector y acentos coral.">
+<meta name="claude:search" content="Juego web de preguntas y respuestas estilo concurso de televisión: 15 preguntas de dificultad creciente, escalera de premios con niveles asegurados y comodines 50:50, llamada y público. Incluye un editor para cambiar las preguntas, los premios, la moneda y las reglas, con importación desde JSON o CSV, y efectos de sonido sintetizados con opción de silenciar. Escenario nocturno en verde azulado con luces de reflector y acentos coral.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -116,6 +116,7 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:4px}
 .chk input{width:22px;height:22px;accent-color:var(--acc)}
 .note{font-size:14px;color:var(--mute)}
 code{background:#0b3236;padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+.snd{width:48px;padding:0;display:grid;place-items:center}.snd svg{width:24px;height:24px}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--gold);color:#2a2000;padding:10px 18px;border-radius:99px;font-weight:600;z-index:30}
 
 @media(max-width:860px){
@@ -137,6 +138,7 @@ code{background:#0b3236;padding:1px 6px;border-radius:6px;font-size:14px;overflo
 <header class="top">
  <h1 id="brand">La Escalera del Millón</h1>
  <nav>
+  <button class="ghost snd" id="nav-snd" aria-pressed="true" aria-label="Silenciar sonido" title="Sonido"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z"/><path id="snd-on" d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/><path id="snd-off" d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg></button>
   <button class="ghost" id="nav-play">Jugar</button>
   <button class="ghost" id="nav-edit">Preguntas y reglas</button>
  </nav>
@@ -282,6 +284,7 @@ code{background:#0b3236;padding:1px 6px;border-radius:6px;font-size:14px;overflo
     <label class="chk"><input type="checkbox" id="c-l1"> Comodín 50:50</label>
     <label class="chk"><input type="checkbox" id="c-l2"> Comodín llamada a un amigo</label>
     <label class="chk"><input type="checkbox" id="c-l3"> Comodín pregunta al público</label>
+    <label class="chk"><input type="checkbox" id="c-mus"> Música de tensión mientras se piensa la respuesta</label>
     <p class="note">La dificultad sube sola: el primer tercio de la escalera usa preguntas fáciles, el segundo, medias y el último, difíciles. Si falta alguna, se toma de la dificultad más cercana.</p>
     <div class="row"><button class="ghost" id="c-reset" style="color:var(--bad)">Restaurar valores de ejemplo</button></div>
    </div>
@@ -357,7 +360,7 @@ const SAMPLE_Q=[
 ['¿Cuál es el desierto cálido más grande del mundo?',['Sahara','Gobi','Kalahari','Atacama'],0,3,'Geografía'],
 ['¿En qué año llegó el ser humano por primera vez a la Luna?',['1965','1969','1972','1961'],1,3,'Historia']
 ].map(([q,o,a,d,c],i)=>({id:'s'+i,q,o,a,d,c}));
-const SAMPLE_C={title:'La Escalera del Millón',cur:'$',time:0,shuf:true,l5050:true,lcall:true,laud:true,
+const SAMPLE_C={title:'La Escalera del Millón',cur:'$',time:0,shuf:true,l5050:true,lcall:true,laud:true,music:true,
  ladder:[100000,200000,300000,500000,1000000,2000000,4000000,8000000,16000000,32000000,64000000,125000000,250000000,500000000,1000000000],
  safe:[4,9]};
 
@@ -376,6 +379,64 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(data))}catch(e){}}
 data=load();
 
 const money=v=>esc(data.config.cur)+' '+Number(v||0).toLocaleString('es-CO');
+/* ---------- sonido (sintetizado, sin archivos) ---------- */
+const S={ctx:null,m:null,on:true,amb:null,beat:0};
+try{S.on=localStorage.getItem('escalera.sound')!=='off'}catch(e){}
+function ac(){
+ if(!S.on)return null;
+ if(!S.ctx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;S.ctx=new C();S.m=S.ctx.createGain();S.m.gain.value=.55;S.m.connect(S.ctx.destination)}
+ if(S.ctx.state==='suspended')S.ctx.resume().catch(()=>{});
+ return S.ctx;
+}
+const hz=n=>440*2**(n/12);
+function tone(f,at,dur,o={}){
+ const c=ac();if(!c)return;const t=c.currentTime+at;
+ const os=c.createOscillator(),g=c.createGain();
+ os.type=o.type||'sine';os.frequency.setValueAtTime(f,t);if(o.to)os.frequency.exponentialRampToValueAtTime(o.to,t+dur);
+ if(o.det)os.detune.value=o.det;
+ const v=o.vol??.25;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+(o.att||.01));g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+ let out=g;
+ if(o.lp){const fl=c.createBiquadFilter();fl.type='lowpass';fl.frequency.setValueAtTime(o.lp,t);if(o.lpTo)fl.frequency.exponentialRampToValueAtTime(o.lpTo,t+dur);g.connect(fl);out=fl}
+ os.connect(g);out.connect(S.m);os.start(t);os.stop(t+dur+.05);
+}
+function noise(at,dur,vol=.15,hp=4000){
+ const c=ac();if(!c)return;const t=c.currentTime+at;
+ const b=c.createBuffer(1,Math.ceil(c.sampleRate*dur),c.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+ const s=c.createBufferSource(),f=c.createBiquadFilter(),g=c.createGain();s.buffer=b;f.type='highpass';f.frequency.value=hp;
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);s.connect(f);f.connect(g);g.connect(S.m);s.start(t);
+}
+const chord=(ns,at,dur,o)=>ns.forEach(n=>tone(hz(n),at,dur,o));
+const sfx={
+ start(){[-9,-5,-2,3].forEach((n,i)=>tone(hz(n),i*.09,.5,{type:'triangle',vol:.2}));chord([-9,-5,-2,3],.4,1.2,{type:'sawtooth',vol:.05,lp:1800,att:.05})},
+ question(){noise(0,.5,.06,1500);tone(hz(-14),0,.6,{type:'sine',vol:.25,to:hz(-2)});tone(hz(3),.32,.45,{type:'triangle',vol:.14})},
+ lock(){tone(hz(-26),0,.35,{type:'sine',vol:.45,to:hz(-33)});tone(hz(-2),0,.9,{type:'square',vol:.05,lp:1200})},
+ suspense(){const d=1.5;[-26,-25.8].forEach(n=>tone(hz(n),0,d,{type:'sawtooth',vol:.12,lp:200,lpTo:1600,att:.3}));for(let i=0;i<6;i++)tone(hz(-38),i*.25,.2,{vol:.35,to:hz(-45)})},
+ ok(){[0,4,7,12].forEach((n,i)=>tone(hz(n),i*.08,.6,{type:'triangle',vol:.22}));chord([0,4,7,12],.32,1.1,{type:'sawtooth',vol:.05,lp:2500,att:.02});noise(.3,.4,.05)},
+ bad(){tone(hz(-8),0,1,{type:'sawtooth',vol:.16,to:hz(-20),lp:900});tone(hz(-8.4),0,1,{type:'square',vol:.1,to:hz(-21),lp:700});tone(hz(-32),0,.8,{vol:.35})},
+ safe(){[0,4,7,12,16,19].forEach((n,i)=>tone(hz(n),i*.07,.45,{type:'triangle',vol:.18}));chord([4,7,12,16],.45,1.4,{type:'sawtooth',vol:.045,lp:3000})},
+ win(){const m=[0,4,7,12,7,12,16,19,24];m.forEach((n,i)=>tone(hz(n),i*.12,.5,{type:'triangle',vol:.2}));chord([0,4,7,12,16],1.1,2.4,{type:'sawtooth',vol:.05,lp:3200,att:.05});for(let i=0;i<8;i++)noise(1.1+i*.15,.25,.04,6000)},
+ walk(){[7,4,0].forEach((n,i)=>tone(hz(n),i*.16,.6,{type:'triangle',vol:.18}));chord([-12,-5,0],.5,1.2,{type:'sine',vol:.12})},
+ life(){for(let i=0;i<7;i++)tone(hz(12+i*2),i*.04,.25,{type:'sine',vol:.12});noise(0,.35,.05,5000)},
+ tick(){tone(1800,0,.05,{type:'square',vol:.06})},
+ timeout(){tone(hz(-21),0,.9,{type:'square',vol:.14,lp:800});tone(hz(-20.6),0,.9,{type:'square',vol:.1,lp:800})},
+ click(){tone(hz(5),0,.08,{type:'triangle',vol:.1})}
+};
+function play(n){try{sfx[n]&&sfx[n]()}catch(e){}}
+function amb(on){
+ on=on&&S.on&&data.config.music&&view==='game';
+ if(!on){clearInterval(S.amb);S.amb=null;return}
+ if(S.amb)return;
+ const tier=Math.min(3,Math.floor(G.i*3/data.config.ladder.length)+1);
+ const ms=[0,620,500,400][tier],root=[0,-24,-23,-22][tier];
+ S.beat=0;
+ S.amb=setInterval(()=>{
+  const b=S.beat++%8;
+  tone(hz(root+(b===4?7:b===6?3:0)),0,ms/1000*.9,{type:'triangle',vol:b%4===0?.16:.09,lp:700});
+  if(b%2===1)noise(0,.05,.025,7000);
+  if(b===0)tone(hz(root+24+(Math.floor(S.beat/8)%2?3:7)),0,ms/1000*3,{type:'sine',vol:.035,att:.2});
+ },ms);
+}
+function renderSnd(){const b=$('nav-snd');b.setAttribute('aria-pressed',S.on);b.setAttribute('aria-label',S.on?'Silenciar sonido':'Activar sonido');$('snd-on').style.display=S.on?'':'none';$('snd-off').style.display=S.on?'none':''}
 function toast(t){const e=$('toast');e.textContent=t;e.classList.remove('hide');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.add('hide'),2200)}
 
 /* ---------- views ---------- */
@@ -383,6 +444,7 @@ let view='start';
 function show(v){
  view=v;
  for(const s of ['start','game','editor'])$(s).classList.toggle('hide',s!==v);
+ if(v!=='game')amb(false);else if(G)amb(G.phase==='ask');
  if(v==='start')renderStart();
  if(v==='editor')renderEditor();
  window.scrollTo(0,0);
@@ -425,7 +487,7 @@ function buildSet(){
 }
 function startGame(){
  G={set:buildSet(),i:0,phase:'ask',pick:-1,hidden:[],used:{f:false,c:false,a:false},helper:'',left:data.config.time,result:null};
- show('game');renderGame();startTimer();
+ show('game');renderGame();startTimer();play('start');setTimeout(()=>play('question'),500);
 }
 function safeWon(i){let w=0;for(const s of data.config.safe)if(s<i&&data.config.ladder[s]>w)w=data.config.ladder[s];return w}
 function curWon(){return G.i>0?data.config.ladder[G.i-1]:0}
@@ -454,6 +516,7 @@ function renderGame(){
  if(G.phase==='reveal'&&G.result==='ok')acts=`<button class="pri" id="g-next">${G.i+1>=n?'Ver premio':'Siguiente pregunta'}</button>`;
  $('actions').innerHTML=acts;
  const t=$('timer');t.classList.toggle('hide',!(c.time>0));t.textContent=G.left;t.classList.toggle('low',G.left<=5);
+ amb(G.phase==='ask');
 }
 
 function startTimer(){
@@ -463,23 +526,25 @@ function startTimer(){
  tick=setInterval(()=>{
   if(!G||G.phase!=='ask'){return}
   G.left--;
-  $('timer').textContent=G.left;$('timer').classList.toggle('low',G.left<=5);
-  if(G.left<=0){clearInterval(tick);G.pick=-1;G.phase='reveal';G.result='bad';renderGame();setTimeout(()=>endGame('time'),1400)}
+  $('timer').textContent=G.left;$('timer').classList.toggle('low',G.left<=5);if(G.left>0&&G.left<=5)play('tick');
+  if(G.left<=0){clearInterval(tick);play('timeout');G.pick=-1;G.phase='reveal';G.result='bad';renderGame();setTimeout(()=>endGame('time'),1400)}
  },1000);
 }
 
 function pick(k){
- G.pick=k;G.phase='confirm';renderGame();
+ G.pick=k;G.phase='confirm';renderGame();play('click');
  modal(`<h3>¿Respuesta final?</h3><p>Elegiste la <b>${L[k]}</b>: ${esc(G.set[G.i].o[k])}</p>
  <div class="row" style="justify-content:center"><button class="pri" id="m-yes">Sí, respuesta final</button><button class="ghost" id="m-no">Pensarlo mejor</button></div>`);
- $('m-yes').onclick=()=>{closeModal();reveal()};
+ $('m-yes').onclick=()=>{closeModal();play('lock');reveal()};
  $('m-no').onclick=()=>{closeModal();G.pick=-1;G.phase='ask';renderGame()};
 }
 function reveal(){
  clearInterval(tick);
- G.phase='suspense';renderGame();
+ G.phase='suspense';renderGame();play('suspense');
  setTimeout(()=>{
   const q=G.set[G.i];G.result=G.pick===q.a?'ok':'bad';G.phase='reveal';renderGame();
+  const last=G.i+1>=data.config.ladder.length,sf=data.config.safe.includes(G.i);
+  play(G.result==='bad'?'bad':last?'ok':sf?'safe':'ok');
   if(G.result==='bad')setTimeout(()=>endGame('wrong'),1600);
   else if(G.i+1>=data.config.ladder.length)setTimeout(()=>endGame('win'),1200);
   else if(data.config.safe.includes(G.i))toast('¡Nivel asegurado: '+data.config.cur+' '+data.config.ladder[G.i].toLocaleString('es-CO')+'!');
@@ -487,7 +552,7 @@ function reveal(){
 }
 function next(){
  if(G.i+1>=data.config.ladder.length)return endGame('win');
- G.i++;G.phase='ask';G.pick=-1;G.hidden=[];G.helper='';G.result=null;renderGame();startTimer();
+ G.i++;G.phase='ask';G.pick=-1;G.hidden=[];G.helper='';G.result=null;renderGame();startTimer();play('question');
 }
 function endGame(why){
  clearInterval(tick);
@@ -496,7 +561,8 @@ function endGame(why){
  if(why==='win'){amt=data.config.ladder[n-1];h='¡Llegaste a la cima!';p='Respondiste todas las preguntas.'}
  else if(why==='walk'){amt=curWon();h='Te retiras a tiempo';p=`Te llevas lo ganado hasta la pregunta ${G.i}.`}
  else{amt=safeWon(G.i);const q=G.set[G.i];h=why==='time'?'Se acabó el tiempo':'Respuesta incorrecta';p=`La correcta era la ${L[q.a]}: ${esc(q.o[q.a])}.`}
- G.phase='over';
+ G.phase='over';amb(false);
+ if(why==='win')play('win');else if(why==='walk')play('walk');
  modal(`<h3>${h}</h3><p>${p}</p><div class="big">${money(amt)}</div><p>Premio final</p>
  <div class="row" style="justify-content:center"><button class="pri" id="m-again">Jugar otra vez</button><button class="ghost" id="m-home">Inicio</button></div>`);
  $('m-again').onclick=()=>{closeModal();startGame()};
@@ -507,7 +573,7 @@ function endGame(why){
 function visible(){return [0,1,2,3].filter(k=>!G.hidden.includes(k))}
 function use5050(){
  const q=G.set[G.i];const wrong=visible().filter(k=>k!==q.a);
- G.hidden=G.hidden.concat(shuffle(wrong).slice(0,2));G.used.f=true;G.helper='';renderGame();
+ G.hidden=G.hidden.concat(shuffle(wrong).slice(0,2));G.used.f=true;play('life');G.helper='';renderGame();
 }
 function useCall(){
  const q=G.set[G.i],vis=visible();
@@ -515,7 +581,7 @@ function useCall(){
  const right=Math.random()<conf;
  const guess=right?q.a:shuffle(vis.filter(k=>k!==q.a))[0]??q.a;
  const lines=right&&Math.random()<.6?['Esa me la sé. Es la ','Estoy bastante seguro: la ']:['Uf, no estoy seguro… creo que es la ','Me suena la ','Si me toca elegir, diría la '];
- G.used.c=true;
+ G.used.c=true;play('life');
  G.helper=`<b>Llamada a un amigo:</b> «${lines[rnd(lines.length)]}${L[guess]}, ${esc(q.o[guess])}.»`;
  renderGame();
 }
@@ -531,7 +597,7 @@ function useAud(){
  const w=others.map(()=>Math.random()+.2),sw=w.reduce((a,b)=>a+b,0);
  others.forEach((k,j)=>pct[k]=Math.round(rest*w[j]/sw));
  const diff=100-pct.reduce((a,b)=>a+b,0);if(others.length)pct[others[0]]+=diff;else pct[q.a]+=diff;
- G.used.a=true;
+ G.used.a=true;play('life');
  G.helper=`<b>El público vota:</b><div class="bars">${[0,1,2,3].map(k=>`<div class="bar"><span>${vis.includes(k)?pct[k]+'%':''}</span><i style="height:${vis.includes(k)?pct[k]:0}%"></i><span>${L[k]}</span></div>`).join('')}</div>`;
  renderGame();
 }
@@ -562,14 +628,14 @@ function fillForm(id){
 function renderConfig(){
  const c=data.config;
  $('c-title').value=c.title;$('c-cur').value=c.cur;$('c-time').value=c.time;$('c-shuf').checked=c.shuf;
- $('c-l1').checked=c.l5050;$('c-l2').checked=c.lcall;$('c-l3').checked=c.laud;
+ $('c-l1').checked=c.l5050;$('c-l2').checked=c.lcall;$('c-l3').checked=c.laud;$('c-mus').checked=c.music;
  $('c-lad').innerHTML=c.ladder.map((p,i)=>`<div class="r"><span>${i+1}</span><input type="number" min="0" id="lp${i}" value="${p}" aria-label="Premio de la pregunta ${i+1}"><label><input type="checkbox" id="ls${i}" ${c.safe.includes(i)?'checked':''}>Asegurado</label></div>`).join('');
 }
 function readConfig(){
  const c=data.config;
  c.title=$('c-title').value.trim()||'La Escalera del Millón';c.cur=$('c-cur').value;
  c.time=Math.max(0,parseInt($('c-time').value)||0);c.shuf=$('c-shuf').checked;
- c.l5050=$('c-l1').checked;c.lcall=$('c-l2').checked;c.laud=$('c-l3').checked;
+ c.l5050=$('c-l1').checked;c.lcall=$('c-l2').checked;c.laud=$('c-l3').checked;c.music=$('c-mus').checked;
  c.ladder=c.ladder.map((_,i)=>Math.max(0,Number($('lp'+i).value)||0));
  c.safe=c.ladder.map((_,i)=>i).filter(i=>$('ls'+i).checked);
  save();$('brand').textContent=c.title;
@@ -600,6 +666,7 @@ function norm(q){
 }
 
 /* ---------- events ---------- */
+$('nav-snd').onclick=()=>{S.on=!S.on;try{localStorage.setItem('escalera.sound',S.on?'on':'off')}catch(e){}renderSnd();if(S.on){play('click');if(G&&view==='game')amb(G.phase==='ask')}else amb(false)};
 $('nav-play').onclick=()=>{if(G&&G.phase!=='over')show('game');else show('start')};
 $('nav-edit').onclick=$('btn-edit2').onclick=()=>show('editor');
 $('btn-start').onclick=startGame;
@@ -658,6 +725,7 @@ $('io-add').onclick=()=>doImport(false);$('io-rep').onclick=()=>doImport(true);
 
 /* ---------- boot ---------- */
 function start(s){
+ renderSnd();
  if(s&&s.G&&s.G.phase&&s.G.phase!=='over'){G=s.G;if(G.phase!=='ask'&&G.phase!=='reveal'){G.phase='ask';G.pick=-1}show('game');renderGame();if(G.phase==='ask')startTimer()}
  else show(s&&s.view==='editor'?'editor':'start');
 }
