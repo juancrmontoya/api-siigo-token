@@ -1,4 +1,4 @@
-# App de servicios de grúa (Google Apps Script) · Fase 1
+# App de servicios de grúa (Google Apps Script) · Fases 1 y 2
 
 App web para registrar servicios de grúa desde el celular o el computador, con ingreso por usuario
 y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
@@ -24,15 +24,43 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
   PIN), listas desplegables (agregar, renombrar, desactivar) y nombre de la empresa del ticket.
 - **Bitácora** de ingresos, servicios creados, cambios de PIN, usuarios y listas.
 
-Pendiente para las fases 2 y 3: consultas con filtros y exportación a Excel, corrección de
-registros (operativos: solo los suyos durante 24 h), dashboard, libro espejo para el Gmail del
-operador y respaldos.
+## Qué incluye la fase 2
+
+- **Consultas** (todos los roles ven todo):
+  - Rango de fechas con atajos (hoy, ayer, últimos 7 días, este mes, mes anterior, todas).
+  - Selección múltiple por tipo de servicio, aseguradora, clase de vehículo, base, grúa, técnico
+    (busca en la posición 1 y 2), expediente/M.E, estado y usuario que registró.
+  - Filtros de texto por número de expediente o M.E, ID de servicio, placa, asegurado, teléfono,
+    marca, línea, coordinador, origen, destino y observaciones. No distinguen mayúsculas ni tildes.
+  - Búsqueda en todos los campos.
+  - Totales: servicios, filas, costo total y kilómetros (los km de un servicio se suman una sola vez).
+  - Resultados agrupados por servicio, 25 por página, con botones de ticket, corregir, anular,
+    reactivar e historial según el rol.
+- **Exportar a Excel (.xlsx)** exactamente lo filtrado: una fila por expediente o M.E, con
+  todas las columnas, fechas como fecha, costos con formato de pesos, encabezado fijo y
+  autofiltro. Se genera en el navegador, sin servicios externos.
+- **Corrección** desde Consultas, en el mismo formulario:
+  - Motivo obligatorio.
+  - Se pueden cambiar los datos comunes, cada expediente o M.E (número, destino, costo), agregar
+    nuevos o quitar alguno (queda como RETIRADA, no se borra).
+  - Un valor que se desactivó de una lista se conserva al corregir.
+  - Permisos: super admin y supervisor corrigen todo; un operativo solo lo que él registró,
+    durante las primeras 24 horas.
+- **Anular** un servicio (con motivo) y **reactivarlo** (solo supervisor y super admin). Si
+  mientras estuvo anulado se registró el mismo expediente, la app avisa.
+- **Bitácora** campo por campo: fecha y hora, usuario, acción, servicio, referencia, campo, valor
+  anterior, valor nuevo y motivo.
+  - Se ve como historial de cada servicio y en la pestaña *Bitácora*, con filtros y exportación
+    a Excel.
+  - Solo la ven el supervisor y el super admin.
+
+Pendiente para la fase 3: dashboard, libro espejo para el Gmail del operador y respaldos.
 
 ## Hojas del libro (se crean solas)
 
 | Hoja | Contenido |
 |---|---|
-| `SERVICIOS` | Una fila por expediente o M.E |
+| `SERVICIOS` | Una fila por expediente o M.E. `ESTADO`: ACTIVO, ANULADO (servicio anulado) o RETIRADA (quitada en una corrección) |
 | `BITACORA` | Quién hizo qué y cuándo |
 | `USUARIOS` | Usuarios, rol y PIN cifrado (nunca en texto plano) |
 | `LISTAS` | Valores de las listas desplegables |
@@ -43,7 +71,7 @@ operador y respaldos.
 1. Entra a [script.google.com](https://script.google.com) con tu cuenta y crea un **proyecto nuevo**.
 2. Copia cada archivo de `gruas/apps-script/` con el mismo nombre:
    - Archivos `.js` → *Archivo → + → Secuencia de comandos* (Apps Script les pone `.gs`; no importa).
-   - Archivos `.html` → *+ → HTML*, sin la extensión (`Index`, `Styles`, `App`, `Ticket`).
+   - Archivos `.html` → *+ → HTML*, sin la extensión (`Index`, `Styles`, `App`, `Ticket`, `Xlsx`).
    - `appsscript.json`: en *Configuración del proyecto* activa "Mostrar el archivo de manifiesto" y
      reemplaza su contenido.
 
@@ -63,6 +91,10 @@ operador y respaldos.
    usuario su usuario y PIN temporal.
 7. En el celular, abre la URL en Chrome (Android) o Safari (iPhone) y usa
    *Agregar a pantalla de inicio* para tenerla como una app.
+
+**Si ya tenías instalada la fase 1:** copia los archivos nuevos (`Consultas.js`, `Correcciones.js`,
+`Xlsx.html`), reemplaza los demás y publica una nueva versión (abajo). No hace falta volver a
+ejecutar `instalar()`; los datos existentes siguen funcionando.
 
 Para publicar cambios sin cambiar la URL:
 *Implementar → Gestionar implementaciones → Editar (lápiz) → Versión: Nueva versión*.
@@ -86,10 +118,12 @@ Prueba el botón 1 en los celulares de los operadores. Si no funciona, el 2 es l
 node gruas/tests/simulador.js
 ```
 
-El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y prueba: instalación,
-ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes y M.E,
-"No aplica", duplicados, validaciones, números con puntos de miles, protección contra fórmulas,
-ticket, recientes, administración de usuarios y listas, y cierre de sesión.
+El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y ejecuta 25 pruebas:
+instalación, ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes
+y M.E, "No aplica", duplicados, validaciones, números con puntos de miles, protección contra
+fórmulas, ticket, recientes, administración de usuarios y listas, consultas con todos los
+filtros y totales, corrección campo por campo con bitácora, retiro y alta de filas, conflictos,
+valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora y cierre de sesión.
 
 ## Listas depuradas desde el Excel
 

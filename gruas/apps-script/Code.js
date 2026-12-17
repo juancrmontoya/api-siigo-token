@@ -23,12 +23,18 @@ function include(nombre) {
  */
 function acciones_() {
   return {
-  inicio: { roles: ROLES, fn: user => ({ usuario: user, listas: listasActivas_(), config: configPublica_(), etiquetas: LISTAS_DEF, abiertas: LISTAS_ABIERTAS, max: { exp: APP.MAX_EXPEDIENTES, me: APP.MAX_ME } }) },
+  inicio: { roles: ROLES, fn: user => ({ usuario: user, listas: listasActivas_(), listasTodas: listasTodas_(), config: configPublica_(), etiquetas: LISTAS_DEF, abiertas: LISTAS_ABIERTAS, max: { exp: APP.MAX_EXPEDIENTES, me: APP.MAX_ME } }) },
   cambiarMiPin: { roles: ROLES, fn: cambiarMiPin_ },
   guardarServicio: { roles: ROLES, fn: guardarServicio_ },
   ticket: { roles: ROLES, fn: (u, d) => ticket_(str_(d.id, 20)) },
   recientes: { roles: ROLES, fn: () => recientes_() },
   agregarALista: { roles: ROLES, fn: (u, d) => ({ valor: agregarALista_(u, d), listas: listasActivas_() }) },
+  consultar: { roles: ROLES, fn: consultar_ },
+  paraEditar: { roles: ROLES, fn: (u, d) => servicioParaEditar_(u, str_(d.id, 20)) },
+  corregir: { roles: ROLES, fn: corregirServicio_ },
+  anular: { roles: ROLES, fn: anularServicio_ },
+  reactivar: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: reactivarServicio_ },
+  bitacora: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: verBitacora_ },
   listasAdmin: { roles: ['SUPERADMIN'], fn: () => listasAdmin_() },
   editarLista: { roles: ['SUPERADMIN'], fn: editarLista_ },
   usuarios: { roles: ['SUPERADMIN'], fn: usuarios_ },

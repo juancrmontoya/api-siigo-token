@@ -270,6 +270,145 @@ test('admin: listas (agregar, renombrar, desactivar) y configuración', () => {
   assert.equal(api(tOp, 'inicio').config.telefonoEmpresa, '3001234567');
 });
 
+
+/* ---------------- Fase 2: consultas, correcciones, anulación y bitácora ---------------- */
+let tOp2;
+test('preparar: supervisor con PIN nuevo y operador2 registra un servicio', () => {
+  tSup = run("login('supervisor','1357')").token;
+  api(tSup, 'cambiarMiPin', { actual: '1357', nuevo: '5071' });
+  tOp2 = run("login('operador2','4567')").token;
+  api(tOp2, 'cambiarMiPin', { actual: '4567', nuevo: '3691' });
+  const d = base(); d.ASEGURADORA = 'SURA'; d.FECHA = '2026-11-20'; d.ASEGURADO = 'María Pérez'; d.PLACA = 'XYZ987';
+  d.refs = [{ tipo: 'EXPEDIENTE', numero: 'OP2-1', destino: 'Fundación', costo: 200000 }];
+  assert.equal(api(tOp2, 'guardarServicio', d).id, 'S-000007');
+});
+
+test('consultar: filtros por fecha, listas, texto y búsqueda general', () => {
+  const todo = api(tSup, 'consultar', {});
+  assert.equal(todo.resumen.servicios, 7);
+  assert.equal(todo.filas[0].ID_SERVICIO, todo.filas.find(f => f.FECHA === '2026-12-16').ID_SERVICIO); // más reciente primero
+  assert.equal(todo.filas[todo.filas.length - 1].ID_SERVICIO, 'S-000007');                            // la de noviembre al final
+  assert.equal(api(tSup, 'consultar', { desde: '2026-11-01', hasta: '2026-11-30' }).resumen.servicios, 1);
+  assert.equal(api(tSup, 'consultar', { listas: { ASEGURADORA: ['SURA'] } }).filas[0].ASEGURADO, 'MARÍA PÉREZ');
+  assert.equal(api(tSup, 'consultar', { texto: { ASEGURADO: 'maria perez' } }).resumen.filas, 1); // sin tildes
+  assert.equal(api(tSup, 'consultar', { texto: { PLACA: 'xyz-987' } }).resumen.filas, 1);
+  assert.equal(api(tSup, 'consultar', { listas: { TIPO_REF: ['M.E'] } }).filas.every(f => f.TIPO_REF === 'M.E'), true);
+  assert.equal(api(tSup, 'consultar', { listas: { TECNICO: ['CARLOS'] } }).resumen.servicios, 7);   // busca en técnico 1 y 2
+  assert.equal(api(tSup, 'consultar', { q: 'fundación' }).resumen.servicios >= 2, true);
+  const s1 = api(tSup, 'consultar', { texto: { ID_SERVICIO: 'S-000001' } });
+  assert.equal(s1.resumen.filas, 3);
+  assert.equal(s1.resumen.costo, 1056000);
+  assert.equal(s1.resumen.km, 100);           // el km del servicio se suma una vez, no por fila
+  assert.equal(s1.filas[0].FECHA, '2026-12-16');
+  assert.equal(s1.filas[0].HORA, '07:00');
+  assert.equal(typeof s1.filas[0].NUMERO_REF, 'string');
+  assert.ok(todo.usuarios.indexOf('operador2') !== -1);
+});
+
+test('editables: operativo solo lo suyo; supervisor todo', () => {
+  tOp = run("login('operador1','2580')").token;
+  const op = api(tOp, 'consultar', {});
+  assert.ok(op.editables['S-000001'] && !op.editables['S-000007']);
+  assert.equal(op.resumen.servicios, 7);  // ve todo
+  const sup = api(tSup, 'consultar', {});
+  assert.ok(sup.editables['S-000001'] && sup.editables['S-000007']);
+  throws(() => api(tOp, 'paraEditar', { id: 'S-000007' }), /Solo puedes corregir/);
+  throws(() => api(tOp, 'corregir', { id: 'S-000007', motivo: 'prueba de permisos' }), /Solo puedes corregir/);
+});
+
+let edit;
+test('corregir: campos comunes, una referencia, retirar M.E y agregar expediente (bitácora campo a campo)', () => {
+  edit = api(tOp, 'paraEditar', { id: 'S-000002' });
+  assert.equal(edit.comun.LINEA_NO_APLICA, true);
+  const d = Object.assign({}, edit.comun, { id: 'S-000002', motivo: 'Error de digitación en el nombre' });
+  d.ASEGURADO = 'Oscar Motta Ruiz';
+  d.LINEA = 'BEAT'; d.LINEA_NO_APLICA = false;
+  d.refs = [Object.assign({}, edit.refs[0], { destino: 'Valledupar centro' }), { tipo: 'M.E', numero: 'NUEVO-ME', destino: 'Bosconia', costo: '50000' }];
+  throws(() => api(tOp, 'corregir', Object.assign({}, d, { motivo: 'x' })), /motivo/);
+  const t = api(tOp, 'corregir', d);
+  assert.equal(t.asegurado, 'OSCAR MOTTA RUIZ');
+  assert.equal(t.linea, 'BEAT');
+  assert.deepEqual(t.refs.map(r => r.numero), ['A1', 'NUEVO-ME']);
+  const b = api(tSup, 'bitacora', { id: 'S-000002' });
+  const campos = b.filter(x => x.ACCION === 'CORREGIR').map(x => x.CAMPO).sort();
+  assert.deepEqual(campos, ['ASEGURADO', 'DESTINO', 'LINEA']);
+  assert.ok(b.some(x => x.ACCION === 'AGREGAR_FILA' && x.REFERENCIA === 'M.E NUEVO-ME'));
+  assert.ok(b.every(x => x.ACCION === 'CREAR' || x.MOTIVO === 'Error de digitación en el nombre'));
+  const ase = b.find(x => x.CAMPO === 'ASEGURADO');
+  assert.equal(ase.VALOR_ANTERIOR, 'OSCAR MOTTA'); assert.equal(ase.VALOR_NUEVO, 'OSCAR MOTTA RUIZ');
+  const filas = tabla('SERVICIOS').filter(f => f.ID_SERVICIO === 'S-000002');
+  assert.equal(filas.length, 2);
+  assert.ok(filas.every(f => f.MODIFICADO_POR === 'operador1' || f.CREADO_POR === 'operador1'));
+  // retirar el M.E nuevo
+  const e2 = api(tOp, 'paraEditar', { id: 'S-000002' });
+  const d2 = Object.assign({}, e2.comun, { id: 'S-000002', motivo: 'El M.E no correspondía', refs: [e2.refs[0]] });
+  api(tOp, 'corregir', d2);
+  const filas2 = tabla('SERVICIOS').filter(f => f.ID_SERVICIO === 'S-000002');
+  assert.deepEqual(filas2.map(f => f.ESTADO), ['ACTIVO', 'RETIRADA']);
+  assert.equal(api(tOp, 'ticket', { id: 'S-000002' }).refs.length, 1);
+  assert.equal(api(tSup, 'consultar', { texto: { ID_SERVICIO: 'S-000002' } }).resumen.filas, 2);              // sin filtro de estado: activa + retirada
+  assert.equal(api(tSup, 'consultar', { texto: { ID_SERVICIO: 'S-000002' }, listas: { ESTADO: ['ACTIVO'] } }).resumen.filas, 1);
+  assert.ok(api(tSup, 'bitacora', { id: 'S-000002' }).some(x => x.ACCION === 'RETIRAR_FILA'));
+});
+
+test('corregir: sin cambios, conflicto de filas y duplicados', () => {
+  const e = api(tOp, 'paraEditar', { id: 'S-000002' });
+  throws(() => api(tOp, 'corregir', Object.assign({}, e.comun, { id: 'S-000002', motivo: 'sin cambios reales', refs: e.refs })), /No hay cambios/);
+  throws(() => api(tOp, 'corregir', Object.assign({}, e.comun, { id: 'S-000002', motivo: 'fila ajena aquí', refs: [Object.assign({}, e.refs[0], { fila: 2 })] })), /cambiaron/);
+  // Su propio expediente no cuenta como duplicado; uno de otro servicio sí.
+  const ok = Object.assign({}, e.comun, { id: 'S-000002', motivo: 'Ajuste de destino', refs: [Object.assign({}, e.refs[0], { destino: 'Otro' })] });
+  api(tOp, 'corregir', ok);
+  const dup = Object.assign({}, e.comun, { id: 'S-000002', motivo: 'Agrego expediente', refs: [Object.assign({}, e.refs[0], { destino: 'Otro' }), { tipo: 'EXPEDIENTE', numero: '10669968' }] });
+  throws(() => api(tOp, 'corregir', dup), /^DUPLICADO/);
+});
+
+test('corregir conserva un valor de lista que ya fue desactivado', () => {
+  api(tAdmin, 'editarLista', { lista: 'ASEGURADORA', valor: 'SURA', activo: false });
+  const e = api(tSup, 'paraEditar', { id: 'S-000007' });
+  assert.equal(e.comun.ASEGURADORA, 'SURA');
+  api(tSup, 'corregir', Object.assign({}, e.comun, { id: 'S-000007', motivo: 'Corregir teléfono', TELEFONO: '3115550000', refs: e.refs }));
+  const e2 = api(tSup, 'paraEditar', { id: 'S-000007' });
+  throws(() => api(tSup, 'corregir', Object.assign({}, e2.comun, { id: 'S-000007', motivo: 'Cambiar aseguradora', ASEGURADORA: 'MAPFRE COLOMBIA', refs: e2.refs })), /no está en la lista/);
+  api(tAdmin, 'editarLista', { lista: 'ASEGURADORA', valor: 'SURA', activo: true });
+});
+
+test('operativo: ventana de 24 horas para corregir y anular', () => {
+  run('var __ahora = ahora_; ahora_ = () => new Date(Date.now() + 25 * 3600 * 1000);');
+  try {
+    throws(() => api(tOp, 'paraEditar', { id: 'S-000002' }), /24 horas/);
+    throws(() => api(tOp, 'anular', { id: 'S-000002', motivo: 'servicio cancelado' }), /24 horas/);
+    assert.ok(!api(tOp, 'consultar', {}).editables['S-000002']);
+    assert.ok(api(tSup, 'paraEditar', { id: 'S-000002' }));  // supervisor sin límite
+  } finally { run('ahora_ = __ahora;'); }
+});
+
+test('anular y reactivar', () => {
+  throws(() => api(tOp, 'anular', { id: 'S-000003', motivo: '' }), /motivo/);
+  const t = api(tOp, 'anular', { id: 'S-000003', motivo: 'Servicio cancelado por el cliente' });
+  assert.equal(t.estado, 'ANULADO');
+  throws(() => api(tOp, 'paraEditar', { id: 'S-000003' }), /anulado/);
+  assert.ok(!api(tOp, 'consultar', {}).editables['S-000003']);
+  assert.equal(api(tSup, 'consultar', { listas: { ESTADO: ['ACTIVO'] }, texto: { ID_SERVICIO: 'S-000003' } }).resumen.filas, 0);
+  assert.equal(api(tSup, 'consultar', { listas: { ESTADO: ['ANULADO'] } }).resumen.servicios, 1);
+  throws(() => api(tOp, 'reactivar', { id: 'S-000003', motivo: 'me equivoqué al anular' }), /permiso/);
+  // Mientras estuvo anulado, otro servicio usó su expediente A2: pide confirmación.
+  const d = base(); d.refs = [{ tipo: 'EXPEDIENTE', numero: 'A2', destino: 'X' }];
+  api(tOp, 'guardarServicio', d);
+  throws(() => api(tSup, 'reactivar', { id: 'S-000003', motivo: 'Anulado por error' }), /^DUPLICADO/);
+  assert.equal(api(tSup, 'reactivar', { id: 'S-000003', motivo: 'Anulado por error', confirmarDuplicado: true }).estado, 'ACTIVO');
+  const b = api(tSup, 'bitacora', { id: 'S-000003' }).map(x => x.ACCION);
+  assert.deepEqual(b.slice(0, 2), ['REACTIVAR', 'ANULAR']);
+});
+
+test('bitácora general con filtros; solo supervisor y super admin', () => {
+  throws(() => api(tOp, 'bitacora', {}), /permiso/);
+  const todo = api(tAdmin, 'bitacora', {});
+  assert.ok(todo.length > 20);
+  assert.ok(api(tAdmin, 'bitacora', { accion: 'INGRESO', usuario: 'operador1' }).every(b => b.ACCION === 'INGRESO' && b.USUARIO === 'operador1'));
+  assert.ok(api(tAdmin, 'bitacora', { q: 'cancelado por el cliente' }).length === 1);
+  assert.ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(todo[0].FECHA_HORA));
+});
+
 test('logout invalida la sesión', () => {
   run(`logout('${tOp}')`);
   throws(() => api(tOp, 'inicio'), /SESION_EXPIRADA/);

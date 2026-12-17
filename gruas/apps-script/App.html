@@ -5,7 +5,7 @@
   const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const KEY = 'gruas_token';
   const BORRADOR = 'gruas_borrador';
-  const S = { token: localStorage.getItem(KEY), user: null, listas: {}, etiquetas: {}, max: { exp: 6, me: 6 }, config: {}, recientes: [] };
+  const S = { token: localStorage.getItem(KEY), user: null, listas: {}, listasTodas: {}, etiquetas: {}, max: { exp: 6, me: 6 }, config: {}, recientes: [], edit: null };
 
   /* ---------------- utilidades ---------------- */
   function llamar(fn, ...args) {
@@ -82,11 +82,12 @@
     if (!S.token) return vista('#vLogin');
     let r;
     try { r = await api('inicio'); } catch (e) { if (e.message !== 'SESION') salir(e.message); return; }
-    Object.assign(S, { user: r.usuario, listas: r.listas, etiquetas: r.etiquetas, max: r.max, config: r.config });
+    Object.assign(S, { user: r.usuario, listas: r.listas, listasTodas: r.listasTodas, etiquetas: r.etiquetas, max: r.max, config: r.config });
     if (r.usuario.cambiarPin) return mostrarPin(true);
     $('#hdEmpresa').textContent = r.config.empresa;
     $('#hdUser').textContent = r.usuario.nombre + ' · ' + ({ SUPERADMIN: 'Super admin', SUPERVISOR: 'Supervisor', OPERATIVO: 'Operativo' }[r.usuario.rol] || r.usuario.rol);
     $('#tabAdmin').classList.toggle('hidden', r.usuario.rol !== 'SUPERADMIN');
+    $('#tabBitacora').classList.toggle('hidden', !esJefe());
     $('#maxExp').textContent = r.max.exp; $('#maxMe').textContent = r.max.me;
     llenarSelects();
     if (!$('#refs').children.length) nuevoFormulario(true);
@@ -97,10 +98,12 @@
   /* ---------------- pestañas ---------------- */
   function tab(id) {
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
-    ['tNuevo', 'tRecientes', 'tAdmin'].forEach(t => $('#' + t).classList.toggle('hidden', t !== id));
+    ['tNuevo', 'tRecientes', 'tConsultas', 'tBitacora', 'tAdmin'].forEach(t => $('#' + t).classList.toggle('hidden', t !== id));
     $('#barServ').classList.toggle('hidden', id !== 'tNuevo');
     if (id === 'tRecientes') cargarRecientes();
     if (id === 'tAdmin') cargarAdmin();
+    if (id === 'tConsultas') abrirConsultas();
+    if (id === 'tBitacora') abrirBitacora();
     window.scrollTo(0, 0);
   }
   $$('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
@@ -126,6 +129,7 @@
     if (tipo === 'M.E' && cuenta('M.E') >= S.max.me) return toast('Máximo ' + S.max.me + ' M.E.');
     const d = document.createElement('div');
     d.className = 'ref'; d.dataset.tipo = tipo;
+    if (datos.fila) d.dataset.fila = datos.fila;
     const etiqueta = tipo === 'SIN NUMERO' ? 'Sin expediente ni M.E' : tipo === 'M.E' ? 'M.E' : 'Expediente';
     d.innerHTML = '<div class="tag"></div><button type="button" class="x" title="Quitar">×</button>' +
       '<div class="grid">' +
@@ -133,10 +137,13 @@
       '<div><label>Costo promedio</label><input data-k="costo" type="number" inputmode="numeric" min="0" step="any" placeholder="$"></div>' +
       '<div class="full"><label>Destino</label><input data-k="destino" maxlength="200" placeholder="Calle 45 # 17-3, Bucaramanga"></div>' +
       '</div>';
-    d.querySelector('.x').addEventListener('click', () => { d.remove(); numerarRefs(); guardarBorrador(); });
-    Object.keys(datos).forEach(k => { const i = d.querySelector('[data-k="' + k + '"]'); if (i) i.value = datos[k]; });
+    d.querySelector('.x').addEventListener('click', () => {
+      if (d.dataset.fila && !confirm('Este registro ya está guardado. Al guardar la corrección quedará como RETIRADA. ¿Continuar?')) return;
+      d.remove(); numerarRefs(); guardarBorrador();
+    });
+    ['numero', 'destino', 'costo'].forEach(k => { const i = d.querySelector('[data-k="' + k + '"]'); if (i && datos[k] !== undefined) i.value = datos[k]; });
     // Al agregar otra fila, se sugiere el destino de la anterior.
-    if (!datos.destino && actuales.length) d.querySelector('[data-k="destino"]').value = actuales[actuales.length - 1].querySelector('[data-k="destino"]').value;
+    if (!datos.cargando && !datos.destino && actuales.length) d.querySelector('[data-k="destino"]').value = actuales[actuales.length - 1].querySelector('[data-k="destino"]').value;
     $('#refs').appendChild(d);
     numerarRefs();
   }
@@ -166,6 +173,7 @@
       d[el.name] = el.type === 'checkbox' ? el.checked : el.value;
     });
     d.refs = $$('#refs .ref').map(r => ({
+      fila: r.dataset.fila ? Number(r.dataset.fila) : 0,
       tipo: r.dataset.tipo,
       numero: (r.querySelector('[data-k="numero"]') || {}).value || '',
       destino: r.querySelector('[data-k="destino"]').value,
@@ -188,7 +196,7 @@
         if (el.type === 'checkbox') el.checked = !!b[k]; else el.value = b[k];
       });
       $('#fServ [name=LINEA]').disabled = !!b.LINEA_NO_APLICA;
-      (b.refs || []).forEach(r => agregarRef(r.tipo, { numero: r.numero, destino: r.destino, costo: r.costo }));
+      (b.refs || []).forEach(r => agregarRef(r.tipo, { numero: r.numero, destino: r.destino, costo: r.costo, cargando: true }));
       msg('#servMsg', 'Se recuperó un formulario que no alcanzaste a guardar.', 'info');
     }
     if (!$('#fServ [name=FECHA]').value) $('#fServ [name=FECHA]').value = hoy();
@@ -200,12 +208,14 @@
   let tBorrador;
   function guardarBorrador() {
     clearTimeout(tBorrador);
+    if (S.edit) return; // en corrección no se guarda borrador
     tBorrador = setTimeout(() => { try { localStorage.setItem(BORRADOR, JSON.stringify(leerFormulario())); } catch (e) {} }, 400);
   }
   $('#fServ').addEventListener('input', guardarBorrador);
   $('#fServ').addEventListener('change', guardarBorrador);
 
   $('#btnLimpiar').addEventListener('click', () => {
+    if (S.edit) { if (confirm('¿Cancelar la corrección? Los cambios no se guardan.')) salirEdicion(true); return; }
     if (!confirm('¿Borrar todo lo escrito en el formulario?')) return;
     localStorage.removeItem(BORRADOR);
     nuevoFormulario(false);
@@ -225,8 +235,21 @@
     const err = validarLocal(d);
     if (err) { msg('#servMsg', err); $('#servMsg').scrollIntoView({ block: 'center' }); return; }
     d.confirmarDuplicado = !!confirmarDuplicado;
+    if (S.edit) {
+      d.id = S.edit.id; d.motivo = $('#editMotivo').value.trim();
+      if (d.motivo.length < 5) { msg('#servMsg', 'Escribe el motivo de la corrección (mínimo 5 caracteres).'); $('#editMotivo').focus(); return; }
+    }
     $('#btnGuardar').disabled = true;
     try {
+      if (S.edit) {
+        const t = await api('corregir', d);
+        toast('Corrección guardada (' + t.cambios + ' cambio' + (t.cambios === 1 ? '' : 's') + ')');
+        salirEdicion(false);
+        tab('tConsultas');
+        if (C.res) consultar();
+        abrirTicket(t);
+        return;
+      }
       const s = await api('guardarServicio', d);
       localStorage.removeItem(BORRADOR);
       toast('Servicio ' + s.id + ' guardado');
@@ -399,6 +422,276 @@
       $('#hdEmpresa').textContent = S.config.empresa;
       toast('Configuración guardada');
     } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  });
+
+  /* ---------------- roles ---------------- */
+  function esJefe() { return S.user && (S.user.rol === 'SUPERADMIN' || S.user.rol === 'SUPERVISOR'); }
+  const peso = v => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO');
+  const nombreRefCorto = r => r.TIPO_REF === 'SIN NUMERO' ? 'Sin número' : (r.TIPO_REF === 'M.E' ? 'M.E ' : 'Exp ') + r.NUMERO_REF;
+  function sesionOk(e) { return e.message !== 'SESION' && e.message !== 'PIN'; }
+
+  /* ---------------- corrección ---------------- */
+  async function entrarEdicion(id) {
+    let e;
+    try { e = await api('paraEditar', { id }); } catch (err) { if (sesionOk(err)) toast(err.message); return; }
+    S.edit = { id: e.id };
+    $('#fServ').reset();
+    $('#refs').innerHTML = '';
+    Object.keys(e.comun).forEach(k => {
+      const el = $('#fServ [name="' + k + '"]');
+      if (!el) return;
+      if (el.type === 'checkbox') el.checked = !!e.comun[k];
+      else {
+        // Valor que ya no está activo en la lista: se agrega como opción para poder conservarlo.
+        if (el.tagName === 'SELECT' && e.comun[k] && !Array.from(el.options).some(o => o.value === e.comun[k])) el.add(new Option(e.comun[k] + ' (inactivo)', e.comun[k]));
+        el.value = e.comun[k];
+      }
+    });
+    $('#fServ [name=LINEA]').disabled = !!e.comun.LINEA_NO_APLICA;
+    e.refs.forEach(r => agregarRef(r.tipo, { fila: r.fila, numero: r.numero, destino: r.destino, costo: r.costo, cargando: true }));
+    $('#editBanner').classList.remove('hidden');
+    $('#editTitulo').textContent = 'Corrigiendo ' + e.id;
+    $('#editInfo').textContent = 'Registrado por ' + e.creadoPor + ' el ' + e.creadoEn + '.';
+    $('#editMotivo').value = '';
+    $('#btnGuardar').textContent = 'Guardar corrección';
+    $('#btnLimpiar').textContent = 'Cancelar';
+    msg('#servMsg', '');
+    tab('tNuevo');
+  }
+  function salirEdicion(volver) {
+    S.edit = null;
+    $('#editBanner').classList.add('hidden');
+    $('#btnGuardar').textContent = 'Guardar y ver ticket';
+    $('#btnLimpiar').textContent = 'Limpiar';
+    llenarSelects();
+    nuevoFormulario(true);
+    if (volver) tab('tConsultas');
+  }
+
+  /* ---------------- consultas ---------------- */
+  const FILTROS_LISTA = [
+    ['SERVICIO', 'Tipo de servicio'], ['ASEGURADORA', 'Aseguradora'], ['CLASE_VEHICULO', 'Clase de vehículo'], ['BASE', 'Base'],
+    ['GRUA', 'Grúa'], ['TECNICO', 'Técnico'], ['TIPO_REF', 'Expediente / M.E'], ['ESTADO', 'Estado'], ['CREADO_POR', 'Registrado por'],
+  ];
+  const FILTROS_TEXTO = [
+    ['NUMERO_REF', 'N.º expediente o M.E'], ['ID_SERVICIO', 'ID servicio (S-…)'], ['PLACA', 'Placa'], ['ASEGURADO', 'Asegurado'],
+    ['TELEFONO', 'Teléfono'], ['MARCA', 'Marca'], ['LINEA', 'Línea'], ['COORDINADOR', 'Coordinador'], ['ORIGEN', 'Origen'],
+    ['DESTINO', 'Destino'], ['OBSERVACIONES', 'Observaciones'],
+  ];
+  const TITULOS = {
+    ID_SERVICIO: 'ID SERVICIO', TIPO_REF: 'TIPO REF', NUMERO_REF: 'EXPEDIENTE / M.E', SERVICIO: 'SERVICIO', FECHA: 'FECHA', HORA: 'HORA',
+    ASEGURADORA: 'ASEGURADORA', COORDINADOR: 'COORDINADOR', ASEGURADO: 'ASEGURADO', TELEFONO: 'TELEFONO', PLACA: 'PLACA ASEGURADO',
+    MARCA: 'MARCA VEHICULO', LINEA: 'LINEA VEHICULO', CLASE_VEHICULO: 'CLASE VEHICULO', BASE: 'BASE', ORIGEN: 'ORIGEN', DESTINO: 'DESTINO',
+    OBSERVACIONES: 'OBSERVACIONES', COSTO_PROMEDIO: 'COSTO PROMEDIO', KM: 'K.M', GRUA_1: 'GRUA 1', TECNICO_1: 'TECNICO 1', KM_TEC_1: 'KM TEC 1',
+    GRUA_2: 'GRUA 2', TECNICO_2: 'TECNICO 2', KM_TEC_2: 'KM TEC 2', ESTADO: 'ESTADO', CREADO_POR: 'REGISTRADO POR', CREADO_EN: 'REGISTRADO EN',
+    MODIFICADO_POR: 'MODIFICADO POR', MODIFICADO_EN: 'MODIFICADO EN',
+  };
+  const TIPO_COL = { FECHA: 'fecha', COSTO_PROMEDIO: 'moneda', KM: 'numero', KM_TEC_1: 'numero', KM_TEC_2: 'numero' };
+  const C = { res: null, pagina: 0, porPagina: 25, iniciada: false, usuarios: [] };
+
+  function opcionesFiltro(k) {
+    if (k === 'GRUA' || k === 'TECNICO' || S.listasTodas[k]) return S.listasTodas[k] || [];
+    if (k === 'TIPO_REF') return ['EXPEDIENTE', 'M.E', 'SIN NUMERO'];
+    if (k === 'ESTADO') return ['ACTIVO', 'ANULADO', 'RETIRADA'];
+    if (k === 'CREADO_POR') return C.usuarios;
+    return [];
+  }
+  function pintarMultiselect(k, titulo, marcados) {
+    const box = document.createElement('div');
+    const vals = opcionesFiltro(k);
+    box.innerHTML = '<label>' + esc(titulo) + '</label><details class="ms" data-k="' + k + '"><summary></summary><div class="op">' +
+      '<div class="acc"><button type="button" class="btn sec sm" data-todo="1">Todos</button><button type="button" class="btn sec sm" data-todo="0">Ninguno</button></div>' +
+      (vals.length ? vals.map(v => '<label><input type="checkbox" value="' + esc(v) + '"' + (marcados.indexOf(v) !== -1 ? ' checked' : '') + '> ' + esc(v) + '</label>').join('') : '<span class="muted">Sin opciones</span>') +
+      '</div></details>';
+    const det = box.querySelector('details');
+    const resumen = () => {
+      const m = Array.from(det.querySelectorAll('input:checked')).map(i => i.value);
+      det.querySelector('summary').textContent = !m.length ? 'Todos' : m.length <= 2 ? m.join(', ') : m.length + ' seleccionados';
+    };
+    det.addEventListener('change', resumen);
+    det.querySelectorAll('[data-todo]').forEach(b => b.addEventListener('click', () => {
+      det.querySelectorAll('input').forEach(i => { i.checked = b.dataset.todo === '1'; }); resumen();
+    }));
+    resumen();
+    return box;
+  }
+  function pintarFiltros(previos) {
+    previos = previos || { ESTADO: ['ACTIVO'] };
+    const cont = $('#cListas'); cont.innerHTML = '';
+    FILTROS_LISTA.forEach(([k, t]) => cont.appendChild(pintarMultiselect(k, t, previos[k] || [])));
+    if (!$('#cTextos').children.length) {
+      $('#cTextos').innerHTML = FILTROS_TEXTO.map(([k, t]) => '<div><label>' + esc(t) + '</label><input data-k="' + k + '"></div>').join('');
+    }
+  }
+  // Cerrar los desplegables al tocar fuera.
+  document.addEventListener('click', ev => {
+    $$('details.ms[open]').forEach(d => { if (!d.contains(ev.target)) d.removeAttribute('open'); });
+  });
+  function leerFiltros() {
+    const listas = {};
+    $$('#cListas details.ms').forEach(d => {
+      const v = Array.from(d.querySelectorAll('input:checked')).map(i => i.value);
+      if (v.length) listas[d.dataset.k] = v;
+    });
+    const texto = {};
+    $$('#cTextos input').forEach(i => { if (i.value.trim()) texto[i.dataset.k] = i.value.trim(); });
+    return { desde: $('#cDesde').value, hasta: $('#cHasta').value, q: $('#cQ').value.trim(), listas, texto };
+  }
+  function fechaISO(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function rango(r) {
+    const h = new Date(); let a = new Date(h), b = new Date(h);
+    if (r === 'ayer') { a.setDate(h.getDate() - 1); b = new Date(a); }
+    if (r === 'semana') a.setDate(h.getDate() - 6);
+    if (r === 'mes') a = new Date(h.getFullYear(), h.getMonth(), 1);
+    if (r === 'mesant') { a = new Date(h.getFullYear(), h.getMonth() - 1, 1); b = new Date(h.getFullYear(), h.getMonth(), 0); }
+    if (r === 'todo') { $('#cDesde').value = ''; $('#cHasta').value = ''; return; }
+    $('#cDesde').value = fechaISO(a); $('#cHasta').value = fechaISO(b);
+  }
+  $$('#cRapidos [data-r]').forEach(b => b.addEventListener('click', () => { rango(b.dataset.r); consultar(); }));
+  function abrirConsultas() {
+    if (C.iniciada) return;
+    C.iniciada = true;
+    rango('mes');
+    pintarFiltros();
+    consultar();
+  }
+  $('#cLimpiar').addEventListener('click', () => {
+    rango('mes'); $('#cQ').value = '';
+    $$('#cTextos input').forEach(i => { i.value = ''; });
+    pintarFiltros();
+  });
+  $('#cBuscar').addEventListener('click', consultar);
+  $('#cQ').addEventListener('keydown', e => { if (e.key === 'Enter') consultar(); });
+  $('#cTextos').addEventListener('keydown', e => { if (e.key === 'Enter') consultar(); });
+
+  async function consultar() {
+    const f = leerFiltros();
+    if (f.desde && f.hasta && f.desde > f.hasta) return toast('La fecha "desde" es posterior a "hasta".');
+    try {
+      C.res = await api('consultar', f);
+      C.filtros = f;
+      C.pagina = 0;
+      // Actualizar la lista de usuarios (para "Registrado por") conservando lo marcado.
+      if (C.res.usuarios.join() !== C.usuarios.join()) {
+        C.usuarios = C.res.usuarios;
+        pintarFiltros(Object.assign({}, f.listas));
+      }
+      pintarConsulta();
+    } catch (e) { if (sesionOk(e)) toast(e.message); }
+  }
+
+  function agruparFilas(filas) {
+    const g = {}, orden = [];
+    filas.forEach(f => { if (!g[f.ID_SERVICIO]) { g[f.ID_SERVICIO] = []; orden.push(f.ID_SERVICIO); } g[f.ID_SERVICIO].push(f); });
+    return orden.map(id => g[id]);
+  }
+  function pintarConsulta() {
+    const r = C.res;
+    $('#cExportar').disabled = !r.filas.length;
+    $('#cResumen').innerHTML = '<div class="kpis"><div><b>' + r.resumen.servicios + '</b><span>Servicios</span></div><div><b>' + r.resumen.filas +
+      '</b><span>Filas (exp. / M.E)</span></div><div><b>' + peso(r.resumen.costo) + '</b><span>Costo total</span></div><div><b>' +
+      Math.round(r.resumen.km).toLocaleString('es-CO') + '</b><span>K.M</span></div></div>' +
+      (r.truncado ? '<div class="msg info">Se muestran las primeras ' + r.filas.length + ' filas. Ajusta los filtros para ver el resto.</div>' : '');
+    const grupos = agruparFilas(r.filas);
+    const paginas = Math.ceil(grupos.length / C.porPagina);
+    const ver = grupos.slice(C.pagina * C.porPagina, (C.pagina + 1) * C.porPagina);
+    $('#cLista').innerHTML = ver.length ? ver.map(pintarServicio).join('') : '<p class="muted">No hay servicios con esos filtros.</p>';
+    $('#cPaginas').innerHTML = paginas > 1 ? '<button class="btn sec sm" data-p="-1"' + (C.pagina ? '' : ' disabled') + '>‹ Anterior</button><span class="muted" style="flex:0 0 auto">Página ' +
+      (C.pagina + 1) + ' de ' + paginas + '</span><button class="btn sec sm" data-p="1"' + (C.pagina < paginas - 1 ? '' : ' disabled') + '>Siguiente ›</button>' : '';
+    $$('#cPaginas [data-p]').forEach(b => b.addEventListener('click', () => { C.pagina += Number(b.dataset.p); pintarConsulta(); $('#cResumen').scrollIntoView(); }));
+    $$('#cLista [data-a]').forEach(b => b.addEventListener('click', () => accionServicio(b.dataset.a, b.dataset.id)));
+  }
+  function pintarServicio(filas) {
+    const f = filas[0];
+    const activas = filas.filter(x => x.ESTADO === 'ACTIVO');
+    const anulado = !activas.length && filas.some(x => x.ESTADO === 'ANULADO');
+    const estado = activas.length ? '' : anulado ? '<span class="pill off">ANULADO</span>' : '<span class="pill warn">RETIRADA</span>';
+    const p = activas[0] || f;
+    const editable = C.res.editables[f.ID_SERVICIO];
+    const linea = p.LINEA && p.LINEA !== 'NO APLICA' ? ' ' + p.LINEA : '';
+    return '<div class="srv' + (anulado ? ' anulado' : '') + '"><div class="cab"><b>' + esc(f.ID_SERVICIO) + ' · ' + esc(p.SERVICIO) + ' – ' + esc(p.CLASE_VEHICULO) + '</b>' +
+      '<span class="muted">' + esc(p.FECHA) + ' ' + esc(p.HORA) + ' · ' + esc(p.ASEGURADORA) + ' · ' + esc(p.BASE) + '</span>' + estado + '</div>' +
+      '<div class="muted" style="margin-top:4px">' + esc(p.ASEGURADO) + (p.TELEFONO ? ' · ' + esc(p.TELEFONO) : '') + (p.PLACA ? ' · ' + esc(p.PLACA) : '') +
+      (p.MARCA ? ' · ' + esc(p.MARCA + linea) : '') + (p.GRUA_1 || p.TECNICO_1 ? ' · ' + esc([p.GRUA_1, p.TECNICO_1].filter(Boolean).join(' / ')) : '') + '</div>' +
+      '<div class="refs">' + filas.map(x => '<div><span>' + esc(nombreRefCorto(x)) + (x.DESTINO ? ' → ' + esc(x.DESTINO) : '') +
+        (x.ESTADO === 'RETIRADA' && activas.length ? ' <span class="pill warn">RETIRADA</span>' : '') + '</span><span>' + (x.COSTO_PROMEDIO !== '' ? peso(x.COSTO_PROMEDIO) : '') + '</span></div>').join('') + '</div>' +
+      '<div class="acc"><button class="btn sm" data-a="ticket" data-id="' + esc(f.ID_SERVICIO) + '">Ticket</button>' +
+      (editable ? '<button class="btn sec sm" data-a="corregir" data-id="' + esc(f.ID_SERVICIO) + '">Corregir</button><button class="btn sec sm" data-a="anular" data-id="' + esc(f.ID_SERVICIO) + '">Anular</button>' : '') +
+      (anulado && esJefe() ? '<button class="btn sec sm" data-a="reactivar" data-id="' + esc(f.ID_SERVICIO) + '">Reactivar</button>' : '') +
+      (esJefe() ? '<button class="btn sec sm" data-a="historial" data-id="' + esc(f.ID_SERVICIO) + '">Historial</button>' : '') + '</div></div>';
+  }
+
+  async function accionServicio(a, id) {
+    try {
+      if (a === 'ticket') return abrirTicket(await api('ticket', { id }));
+      if (a === 'corregir') return entrarEdicion(id);
+      if (a === 'historial') return verHistorial(id);
+      if (a === 'anular' || a === 'reactivar') {
+        const motivo = prompt((a === 'anular' ? 'Anular ' : 'Reactivar ') + id + '\n\nEscribe el motivo:');
+        if (motivo === null) return;
+        if (motivo.trim().length < 5) return toast('El motivo debe tener al menos 5 caracteres.');
+        let ok;
+        try { ok = await api(a, { id, motivo }); } catch (e) {
+          if (e.message.indexOf('DUPLICADO|') !== 0) throw e;
+          if (!confirm(e.message.slice(10) + '\n\n¿Reactivar de todas formas?')) return;
+          ok = await api(a, { id, motivo, confirmarDuplicado: true });
+        }
+        toast(id + (a === 'anular' ? ' anulado' : ' reactivado'));
+        if (ok) consultar();
+      }
+    } catch (e) { if (sesionOk(e)) toast(e.message); }
+  }
+
+  $('#cExportar').addEventListener('click', () => {
+    const cols = C.res.columnas;
+    const filas = C.res.filas.map(f => cols.map(k => f[k]));
+    Xlsx.descargar('consulta_servicios_' + fechaISO(new Date()) + '.xlsx', 'Servicios', cols.map(k => ({ titulo: TITULOS[k] || k, tipo: TIPO_COL[k] || 'texto' })), filas);
+    toast('Excel generado con ' + filas.length + ' filas');
+  });
+
+  /* ---------------- historial y bitácora ---------------- */
+  const ACC = { CREAR: 'Creó', CORREGIR: 'Corrigió', AGREGAR_FILA: 'Agregó fila', RETIRAR_FILA: 'Retiró fila', ANULAR: 'Anuló', REACTIVAR: 'Reactivó' };
+  function tablaBitacora(filas, conServicio) {
+    if (!filas.length) return '<p class="muted">Sin registros.</p>';
+    return '<div class="tbl-wrap"><table class="t small"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th>' + (conServicio ? '<th>Servicio</th>' : '') +
+      '<th>Referencia</th><th>Campo</th><th>Antes</th><th>Después</th><th>Motivo</th></tr></thead><tbody>' +
+      filas.map(b => '<tr><td style="white-space:nowrap">' + esc(b.FECHA_HORA) + '</td><td>' + esc(b.USUARIO) + '</td><td>' + esc(ACC[b.ACCION] || b.ACCION) + '</td>' +
+        (conServicio ? '<td>' + esc(b.ID_SERVICIO) + '</td>' : '') + '<td>' + esc(b.REFERENCIA) + '</td><td>' + esc(TITULOS[b.CAMPO] || b.CAMPO) + '</td><td>' + esc(b.VALOR_ANTERIOR) +
+        '</td><td>' + esc(b.VALOR_NUEVO) + '</td><td>' + esc(b.MOTIVO) + '</td></tr>').join('') + '</tbody></table></div>';
+  }
+  async function verHistorial(id) {
+    const filas = await api('bitacora', { id });
+    $('#hTitulo').textContent = 'Historial de ' + id;
+    $('#hLista').innerHTML = tablaBitacora(filas, false);
+    $('#mHist').classList.remove('hidden');
+  }
+  $('#hCerrar').addEventListener('click', () => $('#mHist').classList.add('hidden'));
+
+  let bit = { filas: [], iniciada: false };
+  async function abrirBitacora() {
+    if (!bit.iniciada) {
+      bit.iniciada = true;
+      const h = new Date(); const a = new Date(h); a.setDate(h.getDate() - 6);
+      $('#bDesde').value = fechaISO(a); $('#bHasta').value = fechaISO(h);
+      try {
+        const us = await api('usuarios', null, true).catch(() => null);
+        if (us) $('#bUsuario').innerHTML = '<option value="">Todos</option>' + us.map(u => '<option value="' + esc(u.usuario) + '">' + esc(u.nombre) + ' (' + esc(u.usuario) + ')</option>').join('');
+        else $('#bUsuario').closest('div').querySelector('select').outerHTML = '<input id="bUsuario" placeholder="usuario">';
+      } catch (e) {}
+      buscarBitacora();
+    }
+  }
+  async function buscarBitacora() {
+    try {
+      bit.filas = await api('bitacora', { desde: $('#bDesde').value, hasta: $('#bHasta').value, usuario: $('#bUsuario').value, accion: $('#bAccion').value, q: $('#bQ').value.trim() });
+      $('#bLista').innerHTML = (bit.filas.length >= 1000 ? '<div class="msg info">Se muestran los 1000 registros más recientes.</div>' : '') + tablaBitacora(bit.filas, true);
+      $('#bExportar').disabled = !bit.filas.length;
+    } catch (e) { if (sesionOk(e)) toast(e.message); }
+  }
+  $('#bBuscar').addEventListener('click', buscarBitacora);
+  $('#bExportar').addEventListener('click', () => {
+    const cols = ['FECHA_HORA', 'USUARIO', 'ACCION', 'ID_SERVICIO', 'REFERENCIA', 'CAMPO', 'VALOR_ANTERIOR', 'VALOR_NUEVO', 'MOTIVO'];
+    Xlsx.descargar('bitacora_' + fechaISO(new Date()) + '.xlsx', 'Bitacora', cols.map(k => ({ titulo: k.replace('_', ' '), tipo: 'texto' })), bit.filas.map(b => cols.map(k => b[k])));
   });
 
   iniciar();

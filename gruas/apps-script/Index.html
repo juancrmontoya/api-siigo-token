@@ -50,6 +50,8 @@
     <nav class="tabs" id="tabs">
       <button data-tab="tNuevo" class="on">Nuevo servicio</button>
       <button data-tab="tRecientes">Recientes</button>
+      <button data-tab="tConsultas">Consultas</button>
+      <button data-tab="tBitacora" class="hidden" id="tabBitacora">Bitácora</button>
       <button data-tab="tAdmin" class="hidden" id="tabAdmin">Administración</button>
     </nav>
 
@@ -57,6 +59,13 @@
       <!-- Formulario -->
       <div id="tNuevo">
         <form id="fServ" autocomplete="off" novalidate>
+          <div class="card edit hidden" id="editBanner">
+            <h3 id="editTitulo">Corrigiendo servicio</h3>
+            <p class="muted" id="editInfo" style="margin:0 0 8px"></p>
+            <label>Motivo de la corrección <span class="req">*</span></label>
+            <textarea id="editMotivo" maxlength="300" style="min-height:56px" placeholder="Ej.: el asegurado dictó mal el teléfono"></textarea>
+            <p class="muted" style="margin:6px 0 0">Cada cambio queda en la bitácora con el valor anterior, el nuevo y este motivo. Si quitas un expediente o M.E, la fila queda marcada como RETIRADA.</p>
+          </div>
           <div class="card">
             <h3>Servicio</h3>
             <div class="grid">
@@ -141,6 +150,62 @@
         <div class="list" id="recLista"></div>
       </div>
 
+      <!-- Consultas -->
+      <div id="tConsultas" class="hidden">
+        <div class="card">
+          <h3>Filtros</h3>
+          <div class="grid">
+            <div><label>Desde</label><input type="date" id="cDesde"></div>
+            <div><label>Hasta</label><input type="date" id="cHasta"></div>
+            <div class="full chips" id="cRapidos">
+              <button type="button" class="btn sec sm" data-r="hoy">Hoy</button>
+              <button type="button" class="btn sec sm" data-r="ayer">Ayer</button>
+              <button type="button" class="btn sec sm" data-r="semana">Últimos 7 días</button>
+              <button type="button" class="btn sec sm" data-r="mes">Este mes</button>
+              <button type="button" class="btn sec sm" data-r="mesant">Mes anterior</button>
+              <button type="button" class="btn sec sm" data-r="todo">Todas las fechas</button>
+            </div>
+            <div class="full"><label>Buscar en todos los campos</label><input id="cQ" placeholder="Expediente, placa, nombre, dirección, observación…"></div>
+          </div>
+          <div class="grid ms-grid" id="cListas" style="margin-top:10px"></div>
+          <details class="mas" style="margin-top:10px">
+            <summary>Más filtros por campo</summary>
+            <div class="grid" id="cTextos" style="margin-top:8px"></div>
+          </details>
+          <div class="row" style="margin-top:12px; flex-wrap:wrap">
+            <button type="button" class="btn" id="cBuscar">Consultar</button>
+            <button type="button" class="btn sec" id="cLimpiar">Limpiar filtros</button>
+            <button type="button" class="btn ok" id="cExportar" disabled>Exportar a Excel</button>
+          </div>
+        </div>
+        <div id="cResumen"></div>
+        <div class="list" id="cLista"></div>
+        <div class="row" id="cPaginas" style="justify-content:center"></div>
+      </div>
+
+      <!-- Bitácora -->
+      <div id="tBitacora" class="hidden">
+        <div class="card">
+          <h3>Bitácora de cambios</h3>
+          <div class="grid">
+            <div><label>Desde</label><input type="date" id="bDesde"></div>
+            <div><label>Hasta</label><input type="date" id="bHasta"></div>
+            <div><label>Usuario</label><select id="bUsuario"><option value="">Todos</option></select></div>
+            <div><label>Acción</label><select id="bAccion">
+              <option value="">Todas</option><option>CREAR</option><option>CORREGIR</option><option>AGREGAR_FILA</option><option>RETIRAR_FILA</option>
+              <option>ANULAR</option><option>REACTIVAR</option><option>INGRESO</option><option>CAMBIO_PIN</option>
+              <option>USUARIO_CREAR</option><option>USUARIO_EDITAR</option><option>LISTA_AGREGAR</option><option>LISTA_EDITAR</option><option>CONFIG</option>
+            </select></div>
+            <div class="full"><label>Buscar</label><input id="bQ" placeholder="Servicio, expediente, valor, motivo…"></div>
+          </div>
+          <div class="row" style="margin-top:12px">
+            <button type="button" class="btn" id="bBuscar">Consultar</button>
+            <button type="button" class="btn ok" id="bExportar" disabled>Exportar a Excel</button>
+          </div>
+        </div>
+        <div id="bLista"></div>
+      </div>
+
       <!-- Administración -->
       <div id="tAdmin" class="hidden">
         <div class="card">
@@ -187,6 +252,14 @@
     </div>
   </div>
 
+  <!-- Historial de un servicio -->
+  <div class="modal hidden" id="mHist">
+    <div class="box" style="max-width:760px">
+      <div class="row" style="margin-bottom:8px"><b id="hTitulo">Historial</b><button class="btn sec sm" id="hCerrar" style="flex:0 0 auto">Cerrar</button></div>
+      <div id="hLista"></div>
+    </div>
+  </div>
+
   <!-- Usuario (admin) -->
   <div class="modal hidden" id="mUsuario">
     <div class="box">
@@ -206,6 +279,7 @@
   <div class="spin hidden" id="spin"><div></div></div>
   <script>window.BOOT = <?!= boot ?>;</script>
   <?!= include('Ticket'); ?>
+  <?!= include('Xlsx'); ?>
   <?!= include('App'); ?>
 </body>
 </html>

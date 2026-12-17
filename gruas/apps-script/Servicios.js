@@ -3,8 +3,12 @@
  * todas las filas comparten ID_SERVICIO y los datos comunes. Destino y costo van por fila.
  */
 
-/** Normaliza y valida los datos del formulario. Devuelve { comun, refs }. */
-function normalizarServicio_(d) {
+/**
+ * Normaliza y valida los datos del formulario. Devuelve { comun, refs }.
+ * "original" (al corregir) permite conservar valores que ya no están activos en las listas.
+ */
+function normalizarServicio_(d, original) {
+  original = original || {};
   const L = listasActivas_();
   const errores = [];
   const c = {
@@ -40,7 +44,7 @@ function normalizarServicio_(d) {
   ['KM', 'KM_TEC_1', 'KM_TEC_2'].forEach(k => { if (c[k] !== '' && c[k] < 0) errores.push('Los kilómetros no pueden ser negativos.'); });
 
   const enLista = (campo, lista, etiqueta) => {
-    if (c[campo] && L[lista].indexOf(c[campo]) === -1) errores.push(etiqueta + ' "' + c[campo] + '" no está en la lista.');
+    if (c[campo] && L[lista].indexOf(c[campo]) === -1 && String(original[campo] || '') !== c[campo]) errores.push(etiqueta + ' "' + c[campo] + '" no está en la lista.');
   };
   enLista('SERVICIO', 'SERVICIO', 'El tipo de servicio');
   enLista('ASEGURADORA', 'ASEGURADORA', 'La aseguradora');
@@ -53,6 +57,7 @@ function normalizarServicio_(d) {
 
   // Referencias: expedientes y M.E (independientes), cada uno con destino y costo.
   const refs = (Array.isArray(d.refs) ? d.refs : []).map(r => ({
+    fila: r.fila ? Number(r.fila) : 0,
     TIPO_REF: upper_(r.tipo, 20),
     NUMERO_REF: upper_(r.numero, 30).replace(/\s/g, ''),
     DESTINO: str_(r.destino, 200),
@@ -77,8 +82,8 @@ function normalizarServicio_(d) {
   return { comun: c, refs: refs };
 }
 
-/** Busca expedientes/M.E ya registrados (activos) con el mismo número. */
-function duplicados_(refs) {
+/** Busca expedientes/M.E ya registrados (activos) con el mismo número, sin contar el servicio excluirId. */
+function duplicados_(refs, excluirId) {
   const buscados = refs.filter(r => r.NUMERO_REF).map(r => r.TIPO_REF + '|' + r.NUMERO_REF);
   if (!buscados.length) return [];
   const sh = Db.sheet(ss_(), 'SERVICIOS');
@@ -90,7 +95,7 @@ function duplicados_(refs) {
   const out = [];
   vals.forEach(r => {
     const k = String(r[iT]) + '|' + String(r[iN]).toUpperCase();
-    if (r[iE] !== 'ANULADO' && buscados.indexOf(k) !== -1) out.push(String(r[iT]) + ' ' + r[iN] + ' (' + r[iId] + ')');
+    if (r[iE] === 'ACTIVO' && String(r[iId]) !== String(excluirId || '') && buscados.indexOf(k) !== -1) out.push(String(r[iT]) + ' ' + r[iN] + ' (' + r[iId] + ')');
   });
   return out;
 }
@@ -113,7 +118,7 @@ function guardarServicio_(user, d) {
     props.setProperty('SEQ_SERVICIO', String(seq));
     const id = 'S-' + ('00000' + seq).slice(-6);
     const ahora = ahora_();
-    const filas = x.refs.map(r => Object.assign({}, x.comun, r, {
+    const filas = x.refs.map(r => Object.assign({}, x.comun, sinFila_(r), {
       ID_SERVICIO: id, FECHA: fechaDate_(x.comun.FECHA), ESTADO: 'ACTIVO', CREADO_POR: user.usuario, CREADO_EN: ahora,
     }));
     Db.insertMany(ss_(), 'SERVICIOS', filas);
@@ -128,19 +133,38 @@ function guardarServicio_(user, d) {
   }
 }
 
-/** Lee las filas de un servicio (sin cargar toda la hoja más de una vez). */
+function sinFila_(r) {
+  const o = Object.assign({}, r);
+  delete o.fila;
+  return o;
+}
+
+/** Lee todas las filas de un servicio (cualquier estado), con su número de fila en la hoja (_fila). */
 function filasServicio_(id) {
   const sh = Db.sheet(ss_(), 'SERVICIOS');
   const h = Db.headers(sh);
   const n = sh.getLastRow() - 1;
   if (n < 1) return [];
-  return sh.getRange(2, 1, n, h.length).getValues()
-    .filter(r => String(r[0]) === String(id))
-    .map(r => { const o = {}; h.forEach((k, j) => { o[k] = r[j]; }); return o; });
+  const out = [];
+  sh.getRange(2, 1, n, h.length).getValues().forEach((r, i) => {
+    if (String(r[0]) !== String(id)) return;
+    const o = { _fila: i + 2 };
+    h.forEach((k, j) => { o[k] = r[j]; });
+    out.push(o);
+  });
+  return out;
+}
+
+/** Filas vigentes: las activas; si el servicio está anulado, las anuladas. Nunca las retiradas en una corrección. */
+function filasVigentes_(filas) {
+  const activas = filas.filter(f => f.ESTADO === 'ACTIVO');
+  return activas.length ? activas : filas.filter(f => f.ESTADO === 'ANULADO');
 }
 
 /** Agrupa filas en un servicio (datos comunes + lista de referencias). */
-function agrupar_(filas) {
+function agrupar_(todas) {
+  const filas = filasVigentes_(todas);
+  if (!filas.length) return null;
   const f = filas[0];
   return {
     id: f.ID_SERVICIO,
@@ -157,9 +181,9 @@ function agrupar_(filas) {
 }
 
 function ticket_(id) {
-  const filas = filasServicio_(id);
-  if (!filas.length) throw new Error('Servicio no encontrado: ' + id);
-  return agrupar_(filas);
+  const s = agrupar_(filasServicio_(id));
+  if (!s) throw new Error('Servicio no encontrado: ' + id);
+  return s;
 }
 
 /** Últimos servicios registrados (lee solo el final de la hoja). */
@@ -179,5 +203,5 @@ function recientes_() {
     grupos[o.ID_SERVICIO].push(o);
   });
   if (leer < total) orden.shift(); // el primer grupo pudo quedar cortado por la ventana de lectura
-  return orden.reverse().slice(0, APP.RECIENTES).map(id => agrupar_(grupos[id]));
+  return orden.reverse().map(id => agrupar_(grupos[id])).filter(Boolean).slice(0, APP.RECIENTES);
 }

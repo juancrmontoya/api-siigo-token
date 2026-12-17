@@ -15,6 +15,14 @@ function listasActivas_() {
   return out;
 }
 
+/** Todos los valores (activos e inactivos) por lista, para los filtros de consulta. */
+function listasTodas_() {
+  const a = listasAdmin_();
+  const out = {};
+  Object.keys(a).forEach(k => { out[k] = a[k].map(v => v.valor); });
+  return out;
+}
+
 /** Todas las listas (incluye inactivas) para el panel de administración. */
 function listasAdmin_() {
   const out = {};
