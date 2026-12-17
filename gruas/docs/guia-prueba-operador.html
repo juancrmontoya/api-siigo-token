@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Guía de prueba · Operador</title>
+<style>
+  @page { size: A4; margin: 14mm 14mm 14mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Roboto, Arial, sans-serif; color: #1e293b; font-size: 10.5pt; line-height: 1.38; margin: 0; }
+  header { background: #0f4c81; color: #fff; padding: 14px 18px; border-radius: 10px; margin-bottom: 14px; }
+  header h1 { margin: 0; font-size: 19pt; }
+  header p { margin: 4px 0 0; font-size: 10.5pt; opacity: .9; }
+  .intro { background: #f1f5f9; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .intro b { color: #0f4c81; }
+  .paso { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 14px 6px; margin-bottom: 8px; break-inside: avoid; }
+  .paso h2 { margin: 0 0 6px; font-size: 12.5pt; color: #0f4c81; display: flex; align-items: center; gap: 8px; }
+  .n { background: #0f4c81; color: #fff; border-radius: 50%; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; font-size: 11pt; flex: 0 0 auto; }
+  ol, ul { margin: 0 0 4px; padding-left: 20px; }
+  li { margin-bottom: 2px; }
+  .ok { color: #166534; font-weight: 600; }
+  .ok::before { content: "✔ "; }
+  .btn { display: inline-block; background: #e2e8f0; border-radius: 5px; padding: 0 6px; font-weight: 600; font-size: 10.5pt; }
+  .tip { background: #fffbeb; border-left: 4px solid #f59e0b; padding: 6px 10px; border-radius: 4px; margin: 6px 0 2px; font-size: 10.5pt; }
+  .reporte { border: 2px dashed #0f4c81; border-radius: 10px; padding: 10px 14px; break-inside: avoid; }
+  .reporte h2 { margin: 0 0 6px; font-size: 12.5pt; color: #0f4c81; }
+  table { width: 100%; border-collapse: collapse; font-size: 10.5pt; }
+  td { border-bottom: 1px solid #e2e8f0; padding: 3px 6px; }
+  td:last-child { width: 130px; white-space: nowrap; text-align: center; color: #64748b; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Guía de prueba de la app · Operador 1</h1>
+  <p>Unos 30 minutos · desde el celular · marca cada paso cuando lo hagas</p>
+</header>
+
+<div class="intro">
+  <b>Antes de empezar:</b> necesitas el <b>enlace de la app</b>, tu usuario <b>operador1</b> y tu <b>PIN temporal</b>.
+  Todo lo que registres hoy es de prueba: escribe <b>PRUEBA</b> en <i>Observaciones</i> de cada servicio para que luego se anulen.
+</div>
+
+<div class="paso">
+  <h2><span class="n">1</span>Entrar y crear tu PIN</h2>
+  <ol>
+    <li>Abre el enlace en Chrome (o Safari en iPhone). Escribe <b>operador1</b> y tu PIN temporal → <span class="btn">Ingresar</span>.</li>
+    <li>La app te pide un PIN nuevo de 4 a 6 números. No sirven repetidos (1111) ni seguidos (1234).</li>
+    <li>En el menú del navegador elige <b>Agregar a pantalla de inicio</b> para tener el ícono como una app.</li>
+  </ol>
+  <div class="ok">Quedas en la pestaña Nuevo servicio.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">2</span>Registrar un servicio sencillo y enviar el ticket</h2>
+  <ol>
+    <li>Llena lo obligatorio (*): tipo de servicio, aseguradora, fecha, hora, clase de vehículo, base, asegurado y origen.</li>
+    <li>Pulsa <span class="btn">+ Expediente</span>, escribe el número, el destino y el costo.</li>
+    <li>Marca, línea (ej.: Chevrolet / Spark) y placa. Si no te dan la línea, marca <b>No aplica</b>.</li>
+    <li>Pulsa <span class="btn">Guardar y ver ticket</span> → <span class="btn">Compartir imagen (WhatsApp)</span> y envíatelo a ti mismo.</li>
+  </ol>
+  <div class="tip">Si el botón de compartir no abre WhatsApp: <b>mantén presionada la imagen</b> del ticket → Compartir. O usa <span class="btn">Enviar como texto por WhatsApp</span>.</div>
+  <div class="ok">Llega el ticket con servicio, vehículo, placa, asegurado, teléfono, origen, destino y observaciones.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">3</span>Servicio con varios expedientes y M.E</h2>
+  <ol>
+    <li>Nuevo servicio con <b>2 expedientes</b> y <b>1 M.E</b> (botones <span class="btn">+ Expediente</span> y <span class="btn">+ M.E</span>), cada uno con su destino y costo. Usa dos destinos distintos.</li>
+    <li>En teléfono escribe <b>dos números separados por guion</b>: 3001234567 - 3109876543.</li>
+    <li>Completa los técnicos: grúa, técnico y KM.</li>
+    <li>Guarda y revisa el ticket.</li>
+  </ol>
+  <div class="ok">El ticket muestra los 2 expedientes, la M.E, “Teléfonos” y cada destino con sus números.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">4</span>Aviso de expediente repetido</h2>
+  <ol>
+    <li>Empieza otro servicio y usa <b>el mismo número de expediente</b> del paso 2.</li>
+    <li>Al guardar, la app avisa que ya existe. Pulsa <b>Cancelar</b> y luego <span class="btn">Limpiar</span>.</li>
+  </ol>
+  <div class="ok">No se guarda un duplicado sin que tú lo confirmes.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">5</span>El formulario no se pierde</h2>
+  <ol>
+    <li>Escribe algunos datos de un servicio nuevo, <b>sin guardar</b>.</li>
+    <li>Cierra la app o el navegador y vuelve a abrirla.</li>
+  </ol>
+  <div class="ok">Lo que escribiste sigue ahí. Pulsa <span class="btn">Limpiar</span> al terminar.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">6</span>Recientes y Consultas</h2>
+  <ol>
+    <li>Pestaña <b>Recientes</b>: busca por placa o expediente y pulsa <span class="btn">Ticket</span> para volver a enviarlo.</li>
+    <li>Pestaña <b>Consultas</b>: elige <span class="btn">Hoy</span> → <span class="btn">Consultar</span>. Prueba un filtro (aseguradora, base o técnico).</li>
+    <li>Pulsa <span class="btn">Exportar a Excel</span> y abre el archivo en el celular.</li>
+  </ol>
+  <div class="ok">Aparecen tus servicios de hoy y el Excel trae las mismas filas.</div>
+</div>
+
+<div class="paso">
+  <h2><span class="n">7</span>Corregir un servicio</h2>
+  <ol>
+    <li>En <b>Consultas</b>, en el servicio del paso 2, pulsa <span class="btn">Corregir</span>.</li>
+    <li>Cambia el teléfono. En <b>Motivo de la corrección</b> escribe por qué (ej.: “el asegurado dictó mal el número”).</li>
+    <li>Pulsa <span class="btn">Guardar corrección</span> y luego <span class="btn">Historial</span> en ese servicio.</li>
+  </ol>
+  <div class="tip">Solo puedes corregir <b>tus servicios</b> y durante las <b>primeras 24 horas</b>. Después, pídeselo al supervisor.</div>
+  <div class="ok">El historial muestra el valor anterior, el nuevo, tu usuario y el motivo.</div>
+</div>
+
+<div class="reporte">
+  <h2>Reporte de la prueba</h2>
+  <table>
+    <tr><td>1. Entrar y crear PIN</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>2. Servicio sencillo y ticket por WhatsApp</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>3. Varios expedientes, M.E y dos teléfonos</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>4. Aviso de expediente repetido</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>5. Formulario recuperado</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>6. Recientes, consultas y Excel</td><td>☐ Bien ☐ Falla</td></tr>
+    <tr><td>7. Corrección e historial</td><td>☐ Bien ☐ Falla</td></tr>
+  </table>
+  <p style="margin:8px 0 0">Si algo falla, envía <b>pantallazo + número del paso</b> y qué esperabas que pasara.
+  Anota también lo que te parezca lento, confuso o que falte en las listas (marcas, técnicos, grúas, bases).</p>
+</div>
+</body>
+</html>
