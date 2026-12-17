@@ -1,0 +1,406 @@
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const KEY = 'gruas_token';
+  const BORRADOR = 'gruas_borrador';
+  const S = { token: localStorage.getItem(KEY), user: null, listas: {}, etiquetas: {}, max: { exp: 6, me: 6 }, config: {}, recientes: [] };
+
+  /* ---------------- utilidades ---------------- */
+  function llamar(fn, ...args) {
+    return new Promise((ok, fail) => {
+      google.script.run.withSuccessHandler(ok).withFailureHandler(e => fail(new Error((e && e.message) || String(e))))[fn](...args);
+    });
+  }
+  let cargando = 0;
+  function spin(on) { cargando += on ? 1 : -1; $('#spin').classList.toggle('hidden', cargando <= 0); }
+  async function api(accion, datos, silencioso) {
+    if (!silencioso) spin(true);
+    try {
+      return await llamar('api', S.token, accion, datos || {});
+    } catch (e) {
+      const m = e.message.replace(/^Error:\s*/, '');
+      if (m.indexOf('SESION_EXPIRADA') === 0) { salir('Tu sesión terminó. Ingresa de nuevo.'); throw new Error('SESION'); }
+      if (m.indexOf('CAMBIAR_PIN') === 0) { mostrarPin(true); throw new Error('PIN'); }
+      throw new Error(m);
+    } finally { if (!silencioso) spin(false); }
+  }
+  function msg(sel, texto, tipo) { $(sel).innerHTML = texto ? '<div class="msg ' + (tipo || 'err') + '">' + esc(texto) + '</div>' : ''; }
+  function toast(t) {
+    const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d);
+    setTimeout(() => d.remove(), 2800);
+  }
+  function vista(id) { ['#vLogin', '#vPin', '#vApp'].forEach(v => $(v).classList.toggle('hidden', v !== id)); }
+  const hoy = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const ahoraHora = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+
+  /* ---------------- ingreso ---------------- */
+  $('#lgEmpresa').textContent = BOOT.empresa || BOOT.app;
+  $('#fLogin').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    msg('#lgMsg', '');
+    spin(true);
+    try {
+      const r = await llamar('login', $('#lgUser').value, $('#lgPin').value);
+      S.token = r.token; localStorage.setItem(KEY, r.token);
+      $('#lgPin').value = '';
+      await iniciar();
+    } catch (e) { msg('#lgMsg', e.message.replace(/^Error:\s*/, '')); } finally { spin(false); }
+  });
+
+  function salir(aviso) {
+    if (S.token) llamar('logout', S.token).catch(() => {});
+    S.token = null; S.user = null; localStorage.removeItem(KEY);
+    vista('#vLogin');
+    msg('#lgMsg', aviso || '', 'info');
+  }
+  $('#lnkSalir').addEventListener('click', e => { e.preventDefault(); salir(); });
+
+  /* ---------------- cambio de PIN ---------------- */
+  function mostrarPin(obligatorio) {
+    vista('#vPin');
+    $('#pinIntro').textContent = obligatorio ? 'Tu PIN es temporal. Crea uno personal para continuar.' : 'Escribe tu PIN actual y el nuevo.';
+    $('#pinCancel').classList.toggle('hidden', !!obligatorio);
+    $('#fPin').reset(); msg('#pinMsg', '');
+  }
+  $('#lnkPin').addEventListener('click', e => { e.preventDefault(); mostrarPin(false); });
+  $('#pinCancel').addEventListener('click', () => vista('#vApp'));
+  $('#fPin').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    if ($('#pinNuevo').value !== $('#pinConf').value) return msg('#pinMsg', 'Los PIN nuevos no coinciden.');
+    try {
+      await api('cambiarMiPin', { actual: $('#pinActual').value, nuevo: $('#pinNuevo').value });
+      toast('PIN actualizado');
+      await iniciar();
+    } catch (e) { if (e.message !== 'SESION') msg('#pinMsg', e.message); }
+  });
+
+  /* ---------------- arranque ---------------- */
+  async function iniciar() {
+    if (!BOOT.instalada) { vista('#vLogin'); msg('#lgMsg', 'La app aún no está instalada: ejecuta instalar() en el editor de Apps Script.'); return; }
+    if (!S.token) return vista('#vLogin');
+    let r;
+    try { r = await api('inicio'); } catch (e) { if (e.message !== 'SESION') salir(e.message); return; }
+    Object.assign(S, { user: r.usuario, listas: r.listas, etiquetas: r.etiquetas, max: r.max, config: r.config });
+    if (r.usuario.cambiarPin) return mostrarPin(true);
+    $('#hdEmpresa').textContent = r.config.empresa;
+    $('#hdUser').textContent = r.usuario.nombre + ' · ' + ({ SUPERADMIN: 'Super admin', SUPERVISOR: 'Supervisor', OPERATIVO: 'Operativo' }[r.usuario.rol] || r.usuario.rol);
+    $('#tabAdmin').classList.toggle('hidden', r.usuario.rol !== 'SUPERADMIN');
+    $('#maxExp').textContent = r.max.exp; $('#maxMe').textContent = r.max.me;
+    llenarSelects();
+    if (!$('#refs').children.length) nuevoFormulario(true);
+    vista('#vApp');
+    tab('tNuevo');
+  }
+
+  /* ---------------- pestañas ---------------- */
+  function tab(id) {
+    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
+    ['tNuevo', 'tRecientes', 'tAdmin'].forEach(t => $('#' + t).classList.toggle('hidden', t !== id));
+    $('#barServ').classList.toggle('hidden', id !== 'tNuevo');
+    if (id === 'tRecientes') cargarRecientes();
+    if (id === 'tAdmin') cargarAdmin();
+    window.scrollTo(0, 0);
+  }
+  $$('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+
+  /* ---------------- formulario ---------------- */
+  function llenarSelects() {
+    $$('#fServ select[data-lista]').forEach(sel => {
+      const actual = sel.value;
+      const vals = S.listas[sel.dataset.lista] || [];
+      sel.innerHTML = '<option value="">' + (sel.dataset.vacio ? '— Ninguno —' : 'Selecciona…') + '</option>' + vals.map(v => '<option>' + esc(v) + '</option>').join('');
+      if (vals.indexOf(actual) !== -1) sel.value = actual;
+    });
+    $('#dlMarca').innerHTML = (S.listas.MARCA || []).map(v => '<option value="' + esc(v) + '">').join('');
+  }
+
+  function agregarRef(tipo, datos) {
+    datos = datos || {};
+    const actuales = $$('#refs .ref');
+    const cuenta = t => actuales.filter(r => r.dataset.tipo === t).length;
+    if (tipo === 'SIN NUMERO' && actuales.length) return toast('"Sin número" solo aplica si el servicio no tiene expedientes ni M.E.');
+    if (tipo !== 'SIN NUMERO' && cuenta('SIN NUMERO')) actuales.filter(r => r.dataset.tipo === 'SIN NUMERO').forEach(r => r.remove());
+    if (tipo === 'EXPEDIENTE' && cuenta('EXPEDIENTE') >= S.max.exp) return toast('Máximo ' + S.max.exp + ' expedientes.');
+    if (tipo === 'M.E' && cuenta('M.E') >= S.max.me) return toast('Máximo ' + S.max.me + ' M.E.');
+    const d = document.createElement('div');
+    d.className = 'ref'; d.dataset.tipo = tipo;
+    const etiqueta = tipo === 'SIN NUMERO' ? 'Sin expediente ni M.E' : tipo === 'M.E' ? 'M.E' : 'Expediente';
+    d.innerHTML = '<div class="tag"></div><button type="button" class="x" title="Quitar">×</button>' +
+      '<div class="grid">' +
+      (tipo === 'SIN NUMERO' ? '' : '<div><label>Número de ' + etiqueta + ' <span class="req">*</span></label><input class="up" data-k="numero" maxlength="30" inputmode="text"></div>') +
+      '<div><label>Costo promedio</label><input data-k="costo" type="number" inputmode="numeric" min="0" step="any" placeholder="$"></div>' +
+      '<div class="full"><label>Destino</label><input data-k="destino" maxlength="200" placeholder="Calle 45 # 17-3, Bucaramanga"></div>' +
+      '</div>';
+    d.querySelector('.x').addEventListener('click', () => { d.remove(); numerarRefs(); guardarBorrador(); });
+    Object.keys(datos).forEach(k => { const i = d.querySelector('[data-k="' + k + '"]'); if (i) i.value = datos[k]; });
+    // Al agregar otra fila, se sugiere el destino de la anterior.
+    if (!datos.destino && actuales.length) d.querySelector('[data-k="destino"]').value = actuales[actuales.length - 1].querySelector('[data-k="destino"]').value;
+    $('#refs').appendChild(d);
+    numerarRefs();
+  }
+  function numerarRefs() {
+    const n = {};
+    $$('#refs .ref').forEach(r => {
+      const t = r.dataset.tipo; n[t] = (n[t] || 0) + 1;
+      r.querySelector('.tag').textContent = t === 'SIN NUMERO' ? 'Sin expediente ni M.E' : (t === 'M.E' ? 'M.E ' : 'Expediente ') + n[t];
+    });
+  }
+  $('#addExp').addEventListener('click', () => agregarRef('EXPEDIENTE'));
+  $('#addMe').addEventListener('click', () => agregarRef('M.E'));
+  $('#addSin').addEventListener('click', () => agregarRef('SIN NUMERO'));
+
+  const lineaNA = () => $('#fServ [name=LINEA_NO_APLICA]');
+  lineaNA().addEventListener('change', () => {
+    const i = $('#fServ [name=LINEA]');
+    i.disabled = lineaNA().checked;
+    if (lineaNA().checked) i.value = '';
+  });
+
+  function leerFormulario() {
+    const f = $('#fServ');
+    const d = {};
+    Array.from(f.elements).forEach(el => {
+      if (!el.name) return;
+      d[el.name] = el.type === 'checkbox' ? el.checked : el.value;
+    });
+    d.refs = $$('#refs .ref').map(r => ({
+      tipo: r.dataset.tipo,
+      numero: (r.querySelector('[data-k="numero"]') || {}).value || '',
+      destino: r.querySelector('[data-k="destino"]').value,
+      costo: r.querySelector('[data-k="costo"]').value,
+    }));
+    return d;
+  }
+
+  function nuevoFormulario(conBorrador) {
+    $('#fServ').reset();
+    $('#refs').innerHTML = '';
+    $('#fServ [name=LINEA]').disabled = false;
+    msg('#servMsg', '');
+    let b = null;
+    if (conBorrador) { try { b = JSON.parse(localStorage.getItem(BORRADOR) || 'null'); } catch (e) { b = null; } }
+    if (b) {
+      Object.keys(b).forEach(k => {
+        const el = $('#fServ [name="' + k + '"]');
+        if (!el) return;
+        if (el.type === 'checkbox') el.checked = !!b[k]; else el.value = b[k];
+      });
+      $('#fServ [name=LINEA]').disabled = !!b.LINEA_NO_APLICA;
+      (b.refs || []).forEach(r => agregarRef(r.tipo, { numero: r.numero, destino: r.destino, costo: r.costo }));
+      msg('#servMsg', 'Se recuperó un formulario que no alcanzaste a guardar.', 'info');
+    }
+    if (!$('#fServ [name=FECHA]').value) $('#fServ [name=FECHA]').value = hoy();
+    if (!$('#fServ [name=HORA]').value) $('#fServ [name=HORA]').value = ahoraHora();
+    if (!$('#refs').children.length) agregarRef('EXPEDIENTE');
+  }
+
+  // Borrador local: si se cae la señal o se cierra la app, no se pierde lo escrito.
+  let tBorrador;
+  function guardarBorrador() {
+    clearTimeout(tBorrador);
+    tBorrador = setTimeout(() => { try { localStorage.setItem(BORRADOR, JSON.stringify(leerFormulario())); } catch (e) {} }, 400);
+  }
+  $('#fServ').addEventListener('input', guardarBorrador);
+  $('#fServ').addEventListener('change', guardarBorrador);
+
+  $('#btnLimpiar').addEventListener('click', () => {
+    if (!confirm('¿Borrar todo lo escrito en el formulario?')) return;
+    localStorage.removeItem(BORRADOR);
+    nuevoFormulario(false);
+  });
+
+  function validarLocal(d) {
+    const faltan = [];
+    [['SERVICIO', 'Tipo de servicio'], ['ASEGURADORA', 'Aseguradora'], ['FECHA', 'Fecha'], ['HORA', 'Hora'], ['CLASE_VEHICULO', 'Clase de vehículo'],
+      ['BASE', 'Base'], ['ASEGURADO', 'Asegurado'], ['ORIGEN', 'Origen']].forEach(([k, n]) => { if (!String(d[k] || '').trim()) faltan.push(n); });
+    d.refs.forEach((r, i) => { if (r.tipo !== 'SIN NUMERO' && !r.numero.trim()) faltan.push('Número de la fila ' + (i + 1)); });
+    if (!d.refs.length) faltan.push('Al menos un expediente o M.E');
+    return faltan.length ? 'Falta: ' + faltan.join(', ') + '.' : '';
+  }
+
+  async function guardar(confirmarDuplicado) {
+    const d = leerFormulario();
+    const err = validarLocal(d);
+    if (err) { msg('#servMsg', err); $('#servMsg').scrollIntoView({ block: 'center' }); return; }
+    d.confirmarDuplicado = !!confirmarDuplicado;
+    $('#btnGuardar').disabled = true;
+    try {
+      const s = await api('guardarServicio', d);
+      localStorage.removeItem(BORRADOR);
+      toast('Servicio ' + s.id + ' guardado');
+      // Si se agregó una marca nueva, actualizar listas en segundo plano.
+      if (d.MARCA && (S.listas.MARCA || []).indexOf(String(d.MARCA).toUpperCase()) === -1) api('inicio', null, true).then(r => { S.listas = r.listas; llenarSelects(); }).catch(() => {});
+      nuevoFormulario(false);
+      abrirTicket(s);
+    } catch (e) {
+      if (e.message.indexOf('DUPLICADO|') === 0) {
+        if (confirm(e.message.slice(10) + '\n\n¿Guardar de todas formas?')) return guardar(true);
+        return;
+      }
+      if (e.message !== 'SESION' && e.message !== 'PIN') { msg('#servMsg', e.message); $('#servMsg').scrollIntoView({ block: 'center' }); }
+    } finally { $('#btnGuardar').disabled = false; }
+  }
+  $('#btnGuardar').addEventListener('click', () => guardar(false));
+
+  /* ---------------- ticket ---------------- */
+  let tk = { blob: null, url: '', s: null };
+  function abrirTicket(s) {
+    const cv = Ticket.dibujar(s, S.config.empresa);
+    tk.s = s;
+    tk.url = cv.toDataURL('image/png');
+    $('#tkImg').src = tk.url;
+    $('#tkTitulo').textContent = 'Ticket ' + s.id;
+    $('#tkTexto').href = 'https://wa.me/?text=' + encodeURIComponent(Ticket.texto(s, S.config.empresa));
+    msg('#tkMsg', '');
+    tk.blob = null;
+    cv.toBlob(b => { tk.blob = b; }, 'image/png');
+    $('#mTicket').classList.remove('hidden');
+  }
+  const nombreArchivo = () => 'ticket-' + tk.s.id + '.png';
+  async function blobTicket() {
+    if (tk.blob) return tk.blob;
+    const r = await fetch(tk.url); return (tk.blob = await r.blob());
+  }
+  $('#tkCerrar').addEventListener('click', () => $('#mTicket').classList.add('hidden'));
+  $('#tkCompartir').addEventListener('click', async () => {
+    try {
+      const file = new File([await blobTicket()], nombreArchivo(), { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: 'Servicio ' + tk.s.id });
+      } else {
+        msg('#tkMsg', 'Este navegador no permite compartir la imagen directamente. Usa "Descargar PNG" y adjúntala en WhatsApp, o mantén presionada la imagen.', 'info');
+      }
+    } catch (e) {
+      if (e.name !== 'AbortError') msg('#tkMsg', 'No se pudo abrir "Compartir" (' + (e.name || e.message) + '). Usa "Descargar PNG" o mantén presionada la imagen.', 'info');
+    }
+  });
+  $('#tkDescargar').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = tk.url; a.download = nombreArchivo();
+    document.body.appendChild(a); a.click(); a.remove();
+  });
+  $('#tkCopiar').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': await blobTicket() })]);
+      msg('#tkMsg', 'Imagen copiada. Pégala en el chat de WhatsApp (Ctrl+V).', 'ok');
+    } catch (e) {
+      msg('#tkMsg', 'Este navegador no permite copiar la imagen. Usa "Descargar PNG".', 'info');
+    }
+  });
+
+  /* ---------------- recientes ---------------- */
+  async function cargarRecientes() {
+    try {
+      S.recientes = await api('recientes');
+      pintarRecientes();
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  }
+  function pintarRecientes() {
+    const q = $('#recBuscar').value.trim().toUpperCase();
+    const lista = S.recientes.filter(s => !q || [s.id, s.asegurado, s.placa, s.telefono, s.servicio, s.aseguradora, s.refs.map(r => r.numero).join(' ')].join(' ').toUpperCase().indexOf(q) !== -1);
+    $('#recLista').innerHTML = lista.length ? lista.map(s => {
+      const refs = s.refs.filter(r => r.numero).map(r => (r.tipo === 'M.E' ? 'M.E ' : 'Exp ') + r.numero).join(', ') || 'Sin número';
+      return '<div class="it"><div class="b"><b>' + esc(s.id) + ' · ' + esc(s.servicio) + ' – ' + esc(s.clase) + (s.estado === 'ANULADO' ? ' <span class="pill off">ANULADO</span>' : '') + '</b>' +
+        '<span>' + esc(s.fecha) + ' ' + esc(s.hora) + ' · ' + esc(s.aseguradora) + ' · ' + esc(refs) + '</span><br><span>' + esc(s.asegurado) + (s.placa ? ' · ' + esc(s.placa) : '') + '</span></div>' +
+        '<button class="btn sm" data-id="' + esc(s.id) + '">Ticket</button></div>';
+    }).join('') : '<p class="muted">No hay servicios para mostrar.</p>';
+    $$('#recLista button[data-id]').forEach(b => b.addEventListener('click', () => abrirTicket(S.recientes.find(s => s.id === b.dataset.id))));
+  }
+  $('#recBuscar').addEventListener('input', pintarRecientes);
+  $('#recRefrescar').addEventListener('click', cargarRecientes);
+
+  /* ---------------- administración ---------------- */
+  const ROL = { SUPERADMIN: 'Super admin', SUPERVISOR: 'Supervisor', OPERATIVO: 'Operativo' };
+  let usuarios = [], listasAdm = {};
+  async function cargarAdmin() {
+    $('#cfgEmpresa').value = S.config.empresa || '';
+    $('#cfgTel').value = S.config.telefonoEmpresa || '';
+    if (!$('#admLista').options.length) $('#admLista').innerHTML = Object.keys(S.etiquetas).map(k => '<option value="' + k + '">' + esc(S.etiquetas[k]) + '</option>').join('');
+    try {
+      [usuarios, listasAdm] = await Promise.all([api('usuarios'), api('listasAdmin')]);
+      pintarUsuarios(); pintarLista();
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  }
+  function pintarUsuarios() {
+    $('#admUsuarios').innerHTML = usuarios.map(u => '<div class="it"><div class="b"><b>' + esc(u.nombre) + '</b><span>' + esc(u.usuario) + ' · ' + ROL[u.rol] +
+      (u.cambiarPin ? ' · PIN temporal' : '') + '</span></div>' + (u.activo ? '' : '<span class="pill off">Inactivo</span>') +
+      '<button class="btn sec sm" data-u="' + esc(u.usuario) + '">Editar</button></div>').join('');
+    $$('#admUsuarios button[data-u]').forEach(b => b.addEventListener('click', () => editarUsuario(usuarios.find(u => u.usuario === b.dataset.u))));
+  }
+  let muNuevo = false;
+  function editarUsuario(u) {
+    muNuevo = !u;
+    $('#muTitulo').textContent = u ? 'Editar usuario' : 'Nuevo usuario';
+    $('#muUsuario').value = u ? u.usuario : ''; $('#muUsuario').disabled = !!u;
+    $('#muNombre').value = u ? u.nombre : '';
+    $('#muRol').value = u ? u.rol : 'OPERATIVO';
+    $('#muPin').value = '';
+    $('#muPinLbl').textContent = u ? 'Nuevo PIN temporal (vacío = no cambiar)' : 'PIN temporal';
+    $('#muActivo').checked = u ? u.activo : true;
+    $('#muActivoBox').classList.toggle('hidden', !u);
+    msg('#muMsg', '');
+    $('#mUsuario').classList.remove('hidden');
+  }
+  $('#admNuevoUsuario').addEventListener('click', () => editarUsuario(null));
+  $('#muCancelar').addEventListener('click', () => $('#mUsuario').classList.add('hidden'));
+  $('#muGuardar').addEventListener('click', async () => {
+    try {
+      usuarios = await api('guardarUsuario', {
+        nuevo: muNuevo, usuario: $('#muUsuario').value, nombre: $('#muNombre').value, rol: $('#muRol').value,
+        pin: $('#muPin').value, activo: $('#muActivo').checked,
+      });
+      $('#mUsuario').classList.add('hidden');
+      pintarUsuarios(); toast('Usuario guardado');
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') msg('#muMsg', e.message); }
+  });
+
+  function pintarLista() {
+    const k = $('#admLista').value;
+    const vals = listasAdm[k] || [];
+    $('#admListaValores').innerHTML = vals.map((v, i) => '<tr><td>' + esc(v.valor) + (v.activo ? '' : ' <span class="pill off">Inactivo</span>') + '</td>' +
+      '<td style="text-align:right;white-space:nowrap"><button class="btn sec sm" data-ren="' + i + '">Renombrar</button> ' +
+      '<button class="btn sec sm" data-act="' + i + '">' + (v.activo ? 'Desactivar' : 'Activar') + '</button></td></tr>').join('') ||
+      '<tr><td class="muted">Lista vacía</td></tr>';
+    $$('#admListaValores [data-ren]').forEach(b => b.addEventListener('click', () => {
+      const v = vals[b.dataset.ren];
+      const nuevo = prompt('Nuevo nombre para "' + v.valor + '".\nLos servicios ya guardados conservan el nombre anterior.', v.valor);
+      if (nuevo && nuevo.trim() && nuevo.trim().toUpperCase() !== v.valor) editarLista({ lista: k, valor: v.valor, nuevoValor: nuevo });
+    }));
+    $$('#admListaValores [data-act]').forEach(b => b.addEventListener('click', () => {
+      const v = vals[b.dataset.act];
+      editarLista({ lista: k, valor: v.valor, activo: !v.activo });
+    }));
+  }
+  async function editarLista(d) {
+    try {
+      listasAdm = await api('editarLista', d);
+      pintarLista(); refrescarListasForm();
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  }
+  async function refrescarListasForm() {
+    try { const r = await api('inicio', null, true); S.listas = r.listas; llenarSelects(); } catch (e) {}
+  }
+  $('#admLista').addEventListener('change', pintarLista);
+  $('#admListaAgregar').addEventListener('click', async () => {
+    const valor = $('#admListaValor').value.trim();
+    if (!valor) return;
+    try {
+      await api('agregarALista', { lista: $('#admLista').value, valor });
+      $('#admListaValor').value = '';
+      listasAdm = await api('listasAdmin');
+      pintarLista(); refrescarListasForm();
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  });
+  $('#cfgGuardar').addEventListener('click', async () => {
+    try {
+      S.config = await api('guardarConfig', { empresa: $('#cfgEmpresa').value, telefonoEmpresa: $('#cfgTel').value });
+      $('#hdEmpresa').textContent = S.config.empresa;
+      toast('Configuración guardada');
+    } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
+  });
+
+  iniciar();
+})();
+</script>

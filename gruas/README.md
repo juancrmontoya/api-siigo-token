@@ -1,0 +1,102 @@
+# App de servicios de grúa (Google Apps Script) · Fase 1
+
+App web para registrar servicios de grúa desde el celular o el computador, con ingreso por usuario
+y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
+
+## Qué incluye la fase 1
+
+- **Ingreso con usuario + PIN** (4 a 6 números). Los PIN iniciales son temporales y se cambian
+  en el primer ingreso. Tras 5 intentos fallidos el usuario se bloquea 15 minutos. La sesión se
+  renueva con cada uso.
+- **Roles:** Super admin, Supervisor y Operativo (principal y suplente).
+- **Formulario** con listas desplegables, validaciones y **hasta 6 expedientes y 6 M.E**
+  independientes. Cada uno queda como una fila con su destino y costo, y todas las filas
+  comparten el `ID_SERVICIO` (S-000001…).
+  - La **línea** del vehículo (ej. Spark) es opcional: si queda vacía se guarda "NO APLICA".
+  - Una **marca** que no esté en la lista se escribe y se agrega sola al guardar.
+  - Si un expediente o M.E ya existe, la app avisa y pide confirmación.
+  - El formulario se guarda como **borrador en el dispositivo**: si se cae la señal no se
+    pierde lo escrito.
+- **Ticket PNG** al guardar y desde "Recientes", con: servicio (tipo – clase), fecha y hora,
+  expedientes y M.E, vehículo (marca + línea), placa, asegurado, teléfono, origen, destino(s) y
+  observaciones. Botones: Compartir (WhatsApp), Descargar PNG, Copiar imagen y Enviar como texto.
+- **Administración** (solo el super admin): usuarios (crear, editar, desactivar, restablecer
+  PIN), listas desplegables (agregar, renombrar, desactivar) y nombre de la empresa del ticket.
+- **Bitácora** de ingresos, servicios creados, cambios de PIN, usuarios y listas.
+
+Pendiente para las fases 2 y 3: consultas con filtros y exportación a Excel, corrección de
+registros (operativos: solo los suyos durante 24 h), dashboard, libro espejo para el Gmail del
+operador y respaldos.
+
+## Hojas del libro (se crean solas)
+
+| Hoja | Contenido |
+|---|---|
+| `SERVICIOS` | Una fila por expediente o M.E |
+| `BITACORA` | Quién hizo qué y cuándo |
+| `USUARIOS` | Usuarios, rol y PIN cifrado (nunca en texto plano) |
+| `LISTAS` | Valores de las listas desplegables |
+| `CONFIG` | Nombre de la empresa, etc. |
+
+## Instalación
+
+1. Entra a [script.google.com](https://script.google.com) con tu cuenta y crea un **proyecto nuevo**.
+2. Copia cada archivo de `gruas/apps-script/` con el mismo nombre:
+   - Archivos `.js` → *Archivo → + → Secuencia de comandos* (Apps Script les pone `.gs`; no importa).
+   - Archivos `.html` → *+ → HTML*, sin la extensión (`Index`, `Styles`, `App`, `Ticket`).
+   - `appsscript.json`: en *Configuración del proyecto* activa "Mostrar el archivo de manifiesto" y
+     reemplaza su contenido.
+
+   Con [clasp](https://github.com/google/clasp) es más rápido:
+   ```bash
+   cd gruas && clasp create --type webapp --title "Servicios Grúas" --rootDir apps-script && clasp push
+   ```
+3. En `Config.js` revisa `INSTALACION`: el nombre de la empresa y los usuarios iniciales con su PIN
+   temporal (usuarios `admin`, `supervisor`, `operador1`, `operador2`).
+4. En el editor selecciona la función **`instalar`**, pulsa **Ejecutar** y acepta los permisos.
+   Crea el libro "BD Servicios Grúas" en tu Drive. En el registro de ejecución aparece su enlace.
+   - Si prefieres usar un libro que ya tengas: en *Configuración del proyecto → Propiedades del
+     script*, agrega `DB_ID` con el ID del libro antes de ejecutar `instalar`.
+5. **Implementar → Nueva implementación → Aplicación web**:
+   *Ejecutar como: Yo* · *Quién tiene acceso: Cualquier usuario*. Copia la URL que termina en `/exec`.
+6. Abre la URL, entra con `admin` y su PIN temporal y crea tu PIN personal. Luego entrega a cada
+   usuario su usuario y PIN temporal.
+7. En el celular, abre la URL en Chrome (Android) o Safari (iPhone) y usa
+   *Agregar a pantalla de inicio* para tenerla como una app.
+
+Para publicar cambios sin cambiar la URL:
+*Implementar → Gestionar implementaciones → Editar (lápiz) → Versión: Nueva versión*.
+
+## Compartir el ticket por WhatsApp
+
+Apps Script muestra la app dentro de un marco de Google, y algunos navegadores bloquean ahí el
+botón "Compartir". Por eso el ticket ofrece varias salidas:
+
+1. **Compartir imagen:** abre el menú del celular para enviarla a WhatsApp, si el navegador lo permite.
+2. **Mantener presionada la imagen** → Compartir o Guardar (funciona en Android y iPhone).
+3. **Descargar PNG** y adjuntarla en WhatsApp.
+4. **Copiar imagen** (computador) y pegarla en WhatsApp Web con Ctrl+V.
+5. **Enviar como texto:** abre WhatsApp con el ticket en texto.
+
+Prueba el botón 1 en los celulares de los operadores. Si no funciona, el 2 es la vía más rápida.
+
+## Pruebas
+
+```bash
+node gruas/tests/simulador.js
+```
+
+El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y prueba: instalación,
+ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes y M.E,
+"No aplica", duplicados, validaciones, números con puntos de miles, protección contra fórmulas,
+ticket, recientes, administración de usuarios y listas, y cierre de sesión.
+
+## Listas depuradas desde el Excel
+
+- `CONNETC` → `CONNECT` y `LOCAR` → `LOCAL`.
+- La lista de técnicos del Excel mezclaba placas y nombres. Ahora hay dos listas:
+  - **Grúas:** placa y descriptor del vehículo (`WMT-288 FOTON`), más `TERCERO`,
+    `GRUA PARTICULAR`, `SV PARTICULAR`, `EXCEDENTE` y `NADIE`.
+  - **Técnicos:** los nombres que venían pegados a las placas (MARTIN, CARLOS, LEISANDER…).
+
+  Revisa y completa ambas desde *Administración*.

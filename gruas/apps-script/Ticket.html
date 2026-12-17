@@ -1,0 +1,160 @@
+<script>
+/**
+ * Dibuja el ticket del servicio en un canvas (sin servicios externos) y lo devuelve como PNG.
+ * Campos: Servicio (tipo – clase), fecha y hora, expedientes/M.E, vehículo (marca + línea),
+ * placa, asegurado, teléfono, origen, destino(s) y observaciones.
+ */
+const Ticket = (() => {
+  const W = 540, ESC = 2, PAD = 26, COL = 132;
+  const C = { pri: '#0f4c81', txt: '#0f172a', lbl: '#64748b', line: '#e2e8f0', soft: '#f1f5f9' };
+  const F = (peso, tam) => peso + ' ' + tam + 'px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+
+  function envolver(ctx, texto, ancho) {
+    const out = [];
+    String(texto || '').split('\n').forEach(parrafo => {
+      const palabras = parrafo.split(' ');
+      let linea = '';
+      palabras.forEach(p => {
+        const prueba = linea ? linea + ' ' + p : p;
+        if (ctx.measureText(prueba).width <= ancho || !linea) {
+          // palabra sola más ancha que la columna: se corta
+          if (!linea && ctx.measureText(p).width > ancho) {
+            let trozo = '';
+            for (const ch of p) {
+              if (ctx.measureText(trozo + ch).width > ancho) { out.push(trozo); trozo = ch; } else trozo += ch;
+            }
+            linea = trozo;
+          } else linea = prueba;
+        } else { out.push(linea); linea = p; }
+      });
+      out.push(linea);
+    });
+    return out;
+  }
+
+  function nombreRef(t) { return t === 'EXPEDIENTE' ? 'Exp.' : t === 'M.E' ? 'M.E' : ''; }
+
+  /** Filas etiqueta/valor que van en el ticket. */
+  function filas(s) {
+    const exp = s.refs.filter(r => r.tipo === 'EXPEDIENTE').map(r => r.numero);
+    const me = s.refs.filter(r => r.tipo === 'M.E').map(r => r.numero);
+    const destinos = s.refs.map(r => r.destino).filter(Boolean);
+    const unicos = destinos.filter((d, i) => destinos.indexOf(d) === i);
+    // Un destino por línea; si hay varios, cada uno indica qué expedientes/M.E van allí.
+    let destino = unicos.join('\n');
+    if (unicos.length > 1) destino = unicos.map(dst => {
+      const quienes = s.refs.filter(r => r.destino === dst && r.numero).map(r => nombreRef(r.tipo) + ' ' + r.numero);
+      return dst + (quienes.length ? ' (' + quienes.join(', ') + ')' : '');
+    }).join('\n');
+    const linea = s.linea && s.linea !== 'NO APLICA' ? ' ' + s.linea : '';
+    const f = [];
+    if (exp.length) f.push(['Expediente' + (exp.length > 1 ? 's' : ''), exp.join(', ')]);
+    if (me.length) f.push(['M.E', me.join(', ')]);
+    f.push(['Vehículo', (s.marca || '') + linea || '—']);
+    f.push(['Placa', s.placa || '—']);
+    f.push(['Asegurado', s.asegurado || '—']);
+    f.push(['Teléfono', s.telefono || '—']);
+    f.push(['Origen', s.origen || '—']);
+    f.push(['Destino' + (unicos.length > 1 ? 's' : ''), destino || '—']);
+    return f;
+  }
+
+  function camion(ctx, cx, cy) {
+    ctx.save();
+    ctx.strokeStyle = C.pri; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx, cy, 30, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = C.pri;
+    // plataforma y cabina
+    ctx.fillRect(cx - 21, cy + 2, 30, 7);
+    ctx.beginPath(); ctx.moveTo(cx + 9, cy + 9); ctx.lineTo(cx + 9, cy - 8); ctx.lineTo(cx + 17, cy - 8); ctx.lineTo(cx + 22, cy); ctx.lineTo(cx + 22, cy + 9); ctx.closePath(); ctx.fill();
+    // carro sobre la plataforma
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath(); ctx.moveTo(cx - 19, cy + 1); ctx.lineTo(cx - 16, cy - 7); ctx.lineTo(cx - 3, cy - 7); ctx.lineTo(cx + 1, cy + 1); ctx.closePath(); ctx.fill();
+    // ruedas
+    ctx.fillStyle = C.txt;
+    [cx - 13, cx + 15].forEach(x => { ctx.beginPath(); ctx.arc(x, cy + 11, 4, 0, Math.PI * 2); ctx.fill(); });
+    ctx.restore();
+  }
+
+  function fechaLarga(f) {
+    const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : (f || '');
+  }
+
+  /** Devuelve un canvas con el ticket dibujado. */
+  function dibujar(s, empresa) {
+    const cv = document.createElement('canvas');
+    const ctx = cv.getContext('2d');
+    const anchoVal = W - PAD - COL - PAD;
+    const titulo = [s.servicio, s.clase].filter(Boolean).join(' – ');
+
+    // 1) medir
+    ctx.font = F(700, 21);
+    const lTitulo = envolver(ctx, titulo, W - PAD - 92 - PAD);
+    ctx.font = F(500, 15);
+    const fs = filas(s).map(([k, v]) => ({ k, v: envolver(ctx, v, anchoVal) }));
+    const lObs = s.observaciones ? envolver(ctx, s.observaciones, W - PAD * 2) : [];
+    const LH = 21;
+    let alto = PAD + Math.max(64, lTitulo.length * 26 + 30) + 18;
+    fs.forEach(f => { alto += f.v.length * LH + 10; });
+    if (lObs.length) alto += 30 + lObs.length * LH + 6;
+    alto += 58;
+
+    cv.width = W * ESC; cv.height = alto * ESC;
+    ctx.scale(ESC, ESC);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, alto);
+    ctx.fillStyle = C.pri; ctx.fillRect(0, 0, W, 6);
+    ctx.textBaseline = 'top';
+
+    // 2) encabezado
+    let y = PAD;
+    camion(ctx, PAD + 32, y + 32);
+    const xT = PAD + 80;
+    ctx.fillStyle = C.txt; ctx.font = F(700, 21);
+    lTitulo.forEach((l, i) => ctx.fillText(l, xT, y + 2 + i * 26));
+    ctx.font = F(500, 14); ctx.fillStyle = C.lbl;
+    ctx.fillText('📅 ' + fechaLarga(s.fecha) + '    🕑 ' + (s.hora || ''), xT, y + 6 + lTitulo.length * 26);
+    y += Math.max(64, lTitulo.length * 26 + 30) + 10;
+    ctx.fillStyle = C.line; ctx.fillRect(PAD, y, W - PAD * 2, 1);
+    y += 12;
+
+    // 3) filas
+    fs.forEach(f => {
+      ctx.font = F(500, 14); ctx.fillStyle = C.lbl; ctx.fillText(f.k + ':', PAD, y + 1);
+      ctx.font = F(500, 15); ctx.fillStyle = C.txt;
+      f.v.forEach((l, i) => ctx.fillText(l, PAD + COL, y + i * LH));
+      y += f.v.length * LH + 10;
+    });
+
+    // 4) observaciones
+    if (lObs.length) {
+      y += 4;
+      ctx.font = F(600, 14); ctx.fillStyle = C.lbl; ctx.fillText('Observaciones:', PAD, y);
+      y += 24;
+      ctx.font = F(500, 15); ctx.fillStyle = C.txt;
+      lObs.forEach((l, i) => ctx.fillText(l, PAD, y + i * LH));
+      y += lObs.length * LH + 6;
+    }
+
+    // 5) pie
+    y = alto - 44;
+    ctx.fillStyle = C.soft; ctx.fillRect(0, y, W, 44);
+    ctx.font = F(700, 13); ctx.fillStyle = C.pri; ctx.fillText(empresa || '', PAD, y + 15);
+    ctx.font = F(500, 12); ctx.fillStyle = C.lbl;
+    const der = s.id + (s.aseguradora ? ' · ' + s.aseguradora : '');
+    ctx.fillText(der, W - PAD - ctx.measureText(der).width, y + 16);
+    return cv;
+  }
+
+  /** Versión en texto para enviar por WhatsApp sin imagen. */
+  function texto(s, empresa) {
+    const t = ['*' + [s.servicio, s.clase].filter(Boolean).join(' – ') + '*', fechaLarga(s.fecha) + ' ' + (s.hora || '')];
+    filas(s).forEach(([k, v]) => t.push('*' + k + ':* ' + String(v).replace(/\n/g, ' | ')));
+    if (s.observaciones) t.push('*Observaciones:* ' + s.observaciones);
+    t.push('_' + (empresa || '') + ' · ' + s.id + '_');
+    return t.join('\n');
+  }
+
+  return { dibujar, texto, filas };
+})();
+</script>

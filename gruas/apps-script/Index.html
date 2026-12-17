@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <!-- Ingreso -->
+  <section id="vLogin" class="hidden">
+    <div class="login card">
+      <h2 style="margin:0 0 4px" id="lgEmpresa"></h2>
+      <p class="muted" style="margin:0 0 14px">Ingresa con tu usuario y PIN</p>
+      <form id="fLogin" autocomplete="off">
+        <label for="lgUser">Usuario</label>
+        <input id="lgUser" autocapitalize="none" autocomplete="username" required>
+        <label for="lgPin" style="margin-top:10px">PIN</label>
+        <input id="lgPin" class="pinbox" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="current-password" required>
+        <div id="lgMsg"></div>
+        <button class="btn block" style="margin-top:14px">Ingresar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Cambio de PIN -->
+  <section id="vPin" class="hidden">
+    <div class="login card">
+      <h2 style="margin:0 0 4px">Cambia tu PIN</h2>
+      <p class="muted" id="pinIntro" style="margin:0 0 14px"></p>
+      <form id="fPin" autocomplete="off">
+        <label for="pinActual">PIN actual</label>
+        <input id="pinActual" class="pinbox" type="password" inputmode="numeric" maxlength="6" required>
+        <label for="pinNuevo" style="margin-top:10px">PIN nuevo (4 a 6 números)</label>
+        <input id="pinNuevo" class="pinbox" type="password" inputmode="numeric" maxlength="6" required>
+        <label for="pinConf" style="margin-top:10px">Repite el PIN nuevo</label>
+        <input id="pinConf" class="pinbox" type="password" inputmode="numeric" maxlength="6" required>
+        <div id="pinMsg"></div>
+        <button class="btn block" style="margin-top:14px">Guardar PIN</button>
+        <button type="button" class="btn sec block hidden" id="pinCancel" style="margin-top:8px">Cancelar</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- App -->
+  <section id="vApp" class="hidden">
+    <header class="top">
+      <div class="t" id="hdEmpresa"></div>
+      <div class="u"><div id="hdUser"></div><a href="#" id="lnkPin" style="color:#fff">Cambiar PIN</a> · <a href="#" id="lnkSalir" style="color:#fff">Salir</a></div>
+    </header>
+    <nav class="tabs" id="tabs">
+      <button data-tab="tNuevo" class="on">Nuevo servicio</button>
+      <button data-tab="tRecientes">Recientes</button>
+      <button data-tab="tAdmin" class="hidden" id="tabAdmin">Administración</button>
+    </nav>
+
+    <main>
+      <!-- Formulario -->
+      <div id="tNuevo">
+        <form id="fServ" autocomplete="off" novalidate>
+          <div class="card">
+            <h3>Servicio</h3>
+            <div class="grid">
+              <div><label>Tipo de servicio <span class="req">*</span></label><select name="SERVICIO" data-lista="SERVICIO" required></select></div>
+              <div><label>Aseguradora <span class="req">*</span></label><select name="ASEGURADORA" data-lista="ASEGURADORA" required></select></div>
+              <div><label>Fecha <span class="req">*</span></label><input type="date" name="FECHA" required></div>
+              <div><label>Hora <span class="req">*</span></label><input type="time" name="HORA" required></div>
+              <div><label>Clase de vehículo <span class="req">*</span></label><select name="CLASE_VEHICULO" data-lista="CLASE_VEHICULO" required></select></div>
+              <div><label>Base <span class="req">*</span></label><select name="BASE" data-lista="BASE" required></select></div>
+              <div class="full"><label>Coordinador</label><input name="COORDINADOR" class="up" maxlength="60"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Expedientes y M.E</h3>
+            <p class="muted" style="margin-top:-4px">Hasta <span id="maxExp"></span> expedientes y <span id="maxMe"></span> M.E. Cada uno queda como una fila con su destino y costo.</p>
+            <div id="refs"></div>
+            <div class="row">
+              <button type="button" class="btn sec sm" id="addExp">+ Expediente</button>
+              <button type="button" class="btn sec sm" id="addMe">+ M.E</button>
+              <button type="button" class="btn sec sm" id="addSin" title="Para servicios sin expediente ni M.E">Sin número</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Asegurado y vehículo</h3>
+            <div class="grid">
+              <div class="full"><label>Asegurado <span class="req">*</span></label><input name="ASEGURADO" class="up" maxlength="80" required></div>
+              <div><label>Teléfono</label><input name="TELEFONO" type="tel" inputmode="numeric" maxlength="10" placeholder="3001234567"></div>
+              <div><label>Placa</label><input name="PLACA" class="up" maxlength="7" placeholder="ABC123"></div>
+              <div>
+                <label>Marca</label>
+                <input name="MARCA" class="up" list="dlMarca" maxlength="40" placeholder="Busca o escribe">
+                <datalist id="dlMarca"></datalist>
+                <div class="muted" style="font-size:12px">Si no está en la lista, escríbela y se agrega al guardar.</div>
+              </div>
+              <div>
+                <label>Línea <span class="muted">(ej. Spark)</span></label>
+                <input name="LINEA" class="up" maxlength="40">
+                <label class="chk"><input type="checkbox" name="LINEA_NO_APLICA"> No aplica</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Recorrido</h3>
+            <div class="grid">
+              <div class="full"><label>Origen <span class="req">*</span></label><input name="ORIGEN" maxlength="200" placeholder="Calle 6 # 10A-22, Aguachica, Cesar"></div>
+              <div><label>K.M</label><input name="KM" type="number" inputmode="decimal" min="0" step="any"></div>
+              <div class="full"><label>Observaciones</label><textarea name="OBSERVACIONES" maxlength="1500"></textarea></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Técnicos</h3>
+            <div class="grid">
+              <div><label>Grúa 1</label><select name="GRUA_1" data-lista="GRUA" data-vacio="1"></select></div>
+              <div><label>Técnico 1</label><select name="TECNICO_1" data-lista="TECNICO" data-vacio="1"></select></div>
+              <div><label>KM técnico 1</label><input name="KM_TEC_1" type="number" inputmode="decimal" min="0" step="any"></div>
+              <div></div>
+              <div><label>Grúa 2</label><select name="GRUA_2" data-lista="GRUA" data-vacio="1"></select></div>
+              <div><label>Técnico 2</label><select name="TECNICO_2" data-lista="TECNICO" data-vacio="1"></select></div>
+              <div><label>KM técnico 2</label><input name="KM_TEC_2" type="number" inputmode="decimal" min="0" step="any"></div>
+            </div>
+          </div>
+          <div id="servMsg"></div>
+        </form>
+        <div class="bar" id="barServ">
+          <div class="in">
+            <button type="button" class="btn sec" id="btnLimpiar">Limpiar</button>
+            <button type="button" class="btn ok" id="btnGuardar" style="flex:1">Guardar y ver ticket</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recientes -->
+      <div id="tRecientes" class="hidden">
+        <div class="row" style="margin-bottom:10px">
+          <input id="recBuscar" placeholder="Buscar por expediente, placa, asegurado…">
+          <button class="btn sec" id="recRefrescar" style="flex:0 0 auto">Actualizar</button>
+        </div>
+        <div class="list" id="recLista"></div>
+      </div>
+
+      <!-- Administración -->
+      <div id="tAdmin" class="hidden">
+        <div class="card">
+          <h3>Usuarios</h3>
+          <div class="list" id="admUsuarios"></div>
+          <button class="btn sec sm" id="admNuevoUsuario">+ Nuevo usuario</button>
+        </div>
+        <div class="card">
+          <h3>Listas desplegables</h3>
+          <div class="row">
+            <select id="admLista"></select>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <input id="admListaValor" class="up" placeholder="Nuevo valor">
+            <button class="btn sm" id="admListaAgregar" style="flex:0 0 auto">Agregar</button>
+          </div>
+          <table class="t" style="margin-top:8px"><tbody id="admListaValores"></tbody></table>
+        </div>
+        <div class="card">
+          <h3>Configuración</h3>
+          <div class="grid">
+            <div><label>Nombre de la empresa (sale en el ticket)</label><input id="cfgEmpresa" maxlength="60"></div>
+            <div><label>Teléfono de la empresa (opcional)</label><input id="cfgTel" maxlength="30"></div>
+          </div>
+          <button class="btn sm" id="cfgGuardar" style="margin-top:10px">Guardar</button>
+        </div>
+      </div>
+    </main>
+  </section>
+
+  <!-- Ticket -->
+  <div class="modal hidden" id="mTicket">
+    <div class="box">
+      <div class="row" style="margin-bottom:8px"><b id="tkTitulo">Ticket</b><button class="btn sec sm" id="tkCerrar" style="flex:0 0 auto">Cerrar</button></div>
+      <img class="tk" id="tkImg" alt="Ticket del servicio">
+      <p class="muted" id="tkAyuda" style="margin:8px 0 0">En el celular también puedes mantener presionada la imagen para compartirla o guardarla.</p>
+      <div class="actions">
+        <button class="btn wa full" id="tkCompartir">Compartir imagen (WhatsApp)</button>
+        <button class="btn sec" id="tkDescargar">Descargar PNG</button>
+        <button class="btn sec" id="tkCopiar">Copiar imagen</button>
+        <a class="btn sec full" id="tkTexto" target="_blank" rel="noopener">Enviar como texto por WhatsApp</a>
+      </div>
+      <div id="tkMsg"></div>
+    </div>
+  </div>
+
+  <!-- Usuario (admin) -->
+  <div class="modal hidden" id="mUsuario">
+    <div class="box">
+      <h3 style="margin:0 0 10px" id="muTitulo">Usuario</h3>
+      <div class="grid">
+        <div><label>Usuario</label><input id="muUsuario" autocapitalize="none"></div>
+        <div><label>Nombre</label><input id="muNombre"></div>
+        <div><label>Rol</label><select id="muRol"><option value="OPERATIVO">Operativo</option><option value="SUPERVISOR">Supervisor</option><option value="SUPERADMIN">Super administrador</option></select></div>
+        <div><label id="muPinLbl">PIN</label><input id="muPin" type="password" inputmode="numeric" maxlength="6"></div>
+        <label class="chk full" id="muActivoBox"><input type="checkbox" id="muActivo"> Activo</label>
+      </div>
+      <div id="muMsg"></div>
+      <div class="row" style="margin-top:12px"><button class="btn sec" id="muCancelar">Cancelar</button><button class="btn" id="muGuardar">Guardar</button></div>
+    </div>
+  </div>
+
+  <div class="spin hidden" id="spin"><div></div></div>
+  <script>window.BOOT = <?!= boot ?>;</script>
+  <?!= include('Ticket'); ?>
+  <?!= include('App'); ?>
+</body>
+</html>
