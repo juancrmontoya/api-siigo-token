@@ -158,6 +158,15 @@
   $('#addMe').addEventListener('click', () => agregarRef('M.E'));
   $('#addSin').addEventListener('click', () => agregarRef('SIN NUMERO'));
 
+  // Teléfono: solo números, espacios y un guion para separar el segundo número.
+  $('#fServ [name=TELEFONO]').addEventListener('input', ev => {
+    const el = ev.target;
+    let v = el.value.replace(/[^\d\s-]/g, '');
+    const partes = v.split('-');
+    if (partes.length > 2) v = partes[0] + '-' + partes.slice(1).join('');
+    if (v !== el.value) el.value = v;
+  });
+
   const lineaNA = () => $('#fServ [name=LINEA_NO_APLICA]');
   lineaNA().addEventListener('change', () => {
     const i = $('#fServ [name=LINEA]');
@@ -223,11 +232,13 @@
 
   function validarLocal(d) {
     const faltan = [];
+    const tels = String(d.TELEFONO || '').split('-').map(t => t.replace(/\D/g, '')).filter(Boolean);
+    if (tels.some(t => t.length < 7 || t.length > 10)) faltan.push('Teléfono válido (7 a 10 dígitos por número)');
     [['SERVICIO', 'Tipo de servicio'], ['ASEGURADORA', 'Aseguradora'], ['FECHA', 'Fecha'], ['HORA', 'Hora'], ['CLASE_VEHICULO', 'Clase de vehículo'],
       ['BASE', 'Base'], ['ASEGURADO', 'Asegurado'], ['ORIGEN', 'Origen']].forEach(([k, n]) => { if (!String(d[k] || '').trim()) faltan.push(n); });
     d.refs.forEach((r, i) => { if (r.tipo !== 'SIN NUMERO' && !r.numero.trim()) faltan.push('Número de la fila ' + (i + 1)); });
     if (!d.refs.length) faltan.push('Al menos un expediente o M.E');
-    return faltan.length ? 'Falta: ' + faltan.join(', ') + '.' : '';
+    return faltan.length ? 'Revisa: ' + faltan.join(', ') + '.' : '';
   }
 
   async function guardar(confirmarDuplicado) {

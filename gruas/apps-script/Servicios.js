@@ -4,6 +4,14 @@
  */
 
 /**
+ * Teléfonos: hasta 2 números separados por guion. Quita espacios y otros signos dentro de cada
+ * número y los guarda como "3001234567 - 3109876543" (o uno solo, "3001234567").
+ */
+function telefonos_(v) {
+  return String(v || '').split('-').map(t => t.replace(/\D/g, '')).filter(Boolean).join(' - ').slice(0, 40);
+}
+
+/**
  * Normaliza y valida los datos del formulario. Devuelve { comun, refs }.
  * "original" (al corregir) permite conservar valores que ya no están activos en las listas.
  */
@@ -18,7 +26,7 @@ function normalizarServicio_(d, original) {
     ASEGURADORA: upper_(d.ASEGURADORA, 40),
     COORDINADOR: upper_(d.COORDINADOR, 60),
     ASEGURADO: upper_(d.ASEGURADO, 80),
-    TELEFONO: String(d.TELEFONO || '').replace(/\D/g, '').slice(0, 15),
+    TELEFONO: telefonos_(d.TELEFONO),
     PLACA: upper_(d.PLACA, 10).replace(/[\s-]/g, ''),
     MARCA: upper_(d.MARCA, 40),
     LINEA: upper_(d.LINEA, 40),
@@ -38,7 +46,9 @@ function normalizarServicio_(d, original) {
   Object.keys(REQUERIDOS).forEach(k => { if (!c[k]) errores.push(REQUERIDOS[k] + ' es obligatorio.'); });
   if (c.FECHA && !fechaDate_(c.FECHA)) errores.push('La fecha no es válida.');
   if (d.HORA && !c.HORA) errores.push('La hora no es válida.');
-  if (c.TELEFONO && (c.TELEFONO.length < 7 || c.TELEFONO.length > 10)) errores.push('El teléfono debe tener entre 7 y 10 dígitos.');
+  const tels = c.TELEFONO ? c.TELEFONO.split(' - ') : [];
+  if (tels.length > 2) errores.push('El teléfono admite máximo 2 números separados por guion (ej. 3001234567 - 3109876543).');
+  if (tels.some(t => t.length < 7 || t.length > 10)) errores.push('Cada teléfono debe tener entre 7 y 10 dígitos. Si son dos, sepáralos con un guion.');
   if (c.PLACA && !/^[A-Z0-9]{5,7}$/.test(c.PLACA)) errores.push('La placa debe tener entre 5 y 7 letras o números (ej. ABC123).');
   if (!c.LINEA || d.LINEA_NO_APLICA) c.LINEA = 'NO APLICA';
   ['KM', 'KM_TEC_1', 'KM_TEC_2'].forEach(k => { if (c[k] !== '' && c[k] < 0) errores.push('Los kilómetros no pueden ser negativos.'); });

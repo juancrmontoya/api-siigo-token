@@ -74,7 +74,8 @@ function consultar_(user, f) {
       if (!FILTROS_LISTA[k].some(c => listas[k].indexOf(String(o[c])) !== -1)) return;
     }
     for (const k in textos) {
-      if (norm_(o[k]).indexOf(textos[k]) === -1) return;
+      const val = k === 'TELEFONO' || k === 'PLACA' ? norm_(o[k]).replace(/[\s-]/g, '') : norm_(o[k]);
+      if (val.indexOf(textos[k]) === -1) return;
     }
     if (q && norm_(SCHEMA.SERVICIOS.map(k => k === 'FECHA' ? fecha : o[k]).join(' | ')).indexOf(q) === -1) return;
     out.push(o);

@@ -13,6 +13,8 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
   independientes. Cada uno queda como una fila con su destino y costo, y todas las filas
   comparten el `ID_SERVICIO` (S-000001…).
   - La **línea** del vehículo (ej. Spark) es opcional: si queda vacía se guarda "NO APLICA".
+  - El **teléfono** admite hasta 2 números separados por guion (`3001234567 - 3109876543`),
+    de 7 a 10 dígitos cada uno. Se guarda como texto y en el ticket aparece como "Teléfonos".
   - Una **marca** que no esté en la lista se escribe y se agrega sola al guardar.
   - Si un expediente o M.E ya existe, la app avisa y pide confirmación.
   - El formulario se guarda como **borrador en el dispositivo**: si se cae la señal no se
@@ -118,12 +120,13 @@ Prueba el botón 1 en los celulares de los operadores. Si no funciona, el 2 es l
 node gruas/tests/simulador.js
 ```
 
-El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y ejecuta 25 pruebas:
+El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y ejecuta 26 pruebas:
 instalación, ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes
 y M.E, "No aplica", duplicados, validaciones, números con puntos de miles, protección contra
 fórmulas, ticket, recientes, administración de usuarios y listas, consultas con todos los
 filtros y totales, corrección campo por campo con bitácora, retiro y alta de filas, conflictos,
-valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora y cierre de sesión.
+valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora, teléfono doble y
+cierre de sesión.
 
 ## Listas depuradas desde el Excel
 

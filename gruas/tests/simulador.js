@@ -148,7 +148,7 @@ test('permisos: operativo y supervisor no administran', () => {
 
 const base = () => ({
   SERVICIO: 'GRUA', FECHA: '2026-12-16', HORA: '07:00', ASEGURADORA: 'IKE', COORDINADOR: 'plataforma',
-  ASEGURADO: 'Oscar Motta', TELEFONO: '322-357-6856', PLACA: 'eop 378', MARCA: 'chevrolet', LINEA: 'spark',
+  ASEGURADO: 'Oscar Motta', TELEFONO: '322 357 6856', PLACA: 'eop 378', MARCA: 'chevrolet', LINEA: 'spark',
   CLASE_VEHICULO: 'LIVIANO', BASE: 'VALLEDUPAR', ORIGEN: 'Carrera 9 # 10-3, Pueblo Nuevo', OBSERVACIONES: 'Tipo rescate: cuna-camabaja',
   KM: '100', GRUA_1: 'WOL-115', TECNICO_1: 'CARLOS', KM_TEC_1: '100',
   refs: [
@@ -167,7 +167,7 @@ test('guardar servicio: una fila por expediente y por M.E, datos comunes repetid
   assert.deepEqual(filas.map(f => f.TIPO_REF + ' ' + f.NUMERO_REF), ['EXPEDIENTE 10669967', 'EXPEDIENTE 10669968', 'M.E ME-55']);
   assert.deepEqual(filas.map(f => f.COSTO_PROMEDIO), [706000, 350000, '']);
   assert.ok(filas.every(f => f.ID_SERVICIO === 'S-000001' && f.ASEGURADO === 'OSCAR MOTTA' && f.PLACA === 'EOP378' && f.CREADO_POR === 'operador1'));
-  assert.equal(filas[0].TELEFONO, '3223576856');          // texto, sin guiones
+  assert.equal(filas[0].TELEFONO, '3223576856');          // texto, sin espacios
   assert.equal(typeof filas[0].NUMERO_REF, 'string');     // expediente largo como texto
   assert.equal(filas[0].HORA, '07:00');                   // hora como texto
   assert.equal(Object.prototype.toString.call(filas[0].FECHA), '[object Date]');
@@ -196,6 +196,8 @@ test('validaciones del formulario', () => {
   throws(() => api(tOp, 'guardarServicio', d), /Asegurado es obligatorio[\s\S]*Origen es obligatorio/);
   const e = base(); e.ASEGURADORA = 'INVENTADA'; throws(() => api(tOp, 'guardarServicio', e), /no está en la lista/);
   const f = base(); f.TELEFONO = '123'; throws(() => api(tOp, 'guardarServicio', f), /teléfono/);
+  const f2 = base(); f2.TELEFONO = '3001234567-3109876543-3201112233'; throws(() => api(tOp, 'guardarServicio', f2), /máximo 2/);
+  const f3 = base(); f3.TELEFONO = '3001234567-31'; throws(() => api(tOp, 'guardarServicio', f3), /Cada teléfono/);
   const g = base(); g.PLACA = 'AB'; throws(() => api(tOp, 'guardarServicio', g), /placa/);
   const h = base(); h.refs = []; throws(() => api(tOp, 'guardarServicio', h), /al menos un expediente/);
   const i = base(); i.refs = Array.from({ length: 7 }, (x, k) => ({ tipo: 'EXPEDIENTE', numero: 'E' + k })); throws(() => api(tOp, 'guardarServicio', i), /Máximo 6 expedientes/);
@@ -407,6 +409,18 @@ test('bitácora general con filtros; solo supervisor y super admin', () => {
   assert.ok(api(tAdmin, 'bitacora', { accion: 'INGRESO', usuario: 'operador1' }).every(b => b.ACCION === 'INGRESO' && b.USUARIO === 'operador1'));
   assert.ok(api(tAdmin, 'bitacora', { q: 'cancelado por el cliente' }).length === 1);
   assert.ok(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(todo[0].FECHA_HORA));
+});
+
+test('teléfono: hasta 2 números separados por guion, guardados como texto y buscables', () => {
+  const d = base(); d.TELEFONO = ' 300 123 4567 -310 987 6543 '; d.refs = [{ tipo: 'EXPEDIENTE', numero: 'TEL-2', destino: 'X' }];
+  const s = api(tOp, 'guardarServicio', d);
+  assert.equal(s.telefono, '3001234567 - 3109876543');
+  assert.equal(tabla('SERVICIOS').find(f => f.ID_SERVICIO === s.id).TELEFONO, '3001234567 - 3109876543');
+  assert.equal(run("safeCell_('3001234567 - 3109876543')"), "'3001234567 - 3109876543");
+  assert.equal(api(tSup, 'consultar', { texto: { TELEFONO: '3109876543' } }).filas[0].ID_SERVICIO, s.id);
+  assert.equal(api(tSup, 'consultar', { texto: { TELEFONO: '3001234567-3109876543' } }).filas[0].ID_SERVICIO, s.id);
+  const d2 = base(); d2.TELEFONO = '6057654321'; d2.refs = [{ tipo: 'EXPEDIENTE', numero: 'TEL-1', destino: 'X' }];
+  assert.equal(api(tOp, 'guardarServicio', d2).telefono, '6057654321');
 });
 
 test('logout invalida la sesión', () => {

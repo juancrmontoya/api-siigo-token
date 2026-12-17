@@ -53,7 +53,7 @@ const Ticket = (() => {
     f.push(['Vehículo', (s.marca || '') + linea || '—']);
     f.push(['Placa', s.placa || '—']);
     f.push(['Asegurado', s.asegurado || '—']);
-    f.push(['Teléfono', s.telefono || '—']);
+    f.push([String(s.telefono).indexOf(' - ') !== -1 ? 'Teléfonos' : 'Teléfono', s.telefono || '—']);
     f.push(['Origen', s.origen || '—']);
     f.push(['Destino' + (unicos.length > 1 ? 's' : ''), destino || '—']);
     return f;

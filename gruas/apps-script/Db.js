@@ -87,7 +87,7 @@ const Db = {
  */
 function safeCell_(v) {
   if (v === undefined || v === null) return '';
-  if (typeof v === 'string' && (/^[=+\-@]/.test(v) || /^0\d+$/.test(v) || /^\d{7,}$/.test(v) || /^\d{1,2}:\d{2}$/.test(v))) return "'" + v;
+  if (typeof v === 'string' && (/^[=+\-@]/.test(v) || /^0\d+$/.test(v) || /^\d{7,}$/.test(v) || /^\d{1,2}:\d{2}$/.test(v) || /^\d[\d -]*\d$/.test(v))) return "'" + v;
   return v;
 }
 
