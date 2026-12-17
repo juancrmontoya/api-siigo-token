@@ -98,7 +98,7 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
 1. Entra a [script.google.com](https://script.google.com) con tu cuenta y crea un **proyecto nuevo**.
 2. Copia cada archivo de `gruas/apps-script/` con el mismo nombre:
    - Archivos `.js` → *Archivo → + → Secuencia de comandos* (Apps Script les pone `.gs`; no importa).
-   - Archivos `.html` → *+ → HTML*, sin la extensión (`Index`, `Styles`, `App`, `Ticket`, `Xlsx`).
+   - Archivos `.html` → *+ → HTML*, sin la extensión (`Index`, `Styles`, `App`, `Ticket`, `Xlsx`, `Tablero`).
    - `appsscript.json`: en *Configuración del proyecto* activa "Mostrar el archivo de manifiesto" y
      reemplaza su contenido.
 
