@@ -104,6 +104,7 @@ function corregirServicio_(user, d) {
       ID_SERVICIO: id, ESTADO: 'ACTIVO', CREADO_POR: p.CREADO_POR, CREADO_EN: p.CREADO_EN,
     }));
     Db.insertMany(ss, 'SERVICIOS', nuevas);
+    marcarCambio_();
 
     Db.insertMany(ss, 'BITACORA', cambios.map(c => ({
       FECHA_HORA: ahora, USUARIO: user.usuario, ACCION: c.accion, ID_SERVICIO: id, REFERENCIA: c.ref,
@@ -130,6 +131,7 @@ function anularServicio_(user, d) {
     const ss = ss_();
     const ahora = ahora_();
     activas.forEach(f => Db.update(ss, 'SERVICIOS', f._fila, { ESTADO: 'ANULADO', MODIFICADO_POR: user.usuario, MODIFICADO_EN: ahora }));
+    marcarCambio_();
     bitacora_(user.usuario, 'ANULAR', { id: id, ref: activas.map(refTexto_).join(', '), campo: 'ESTADO', antes: 'ACTIVO', despues: 'ANULADO', motivo: motivo });
     return ticket_(id);
   } finally {
@@ -154,6 +156,7 @@ function reactivarServicio_(user, d) {
     const ss = ss_();
     const ahora = ahora_();
     anuladas.forEach(f => Db.update(ss, 'SERVICIOS', f._fila, { ESTADO: 'ACTIVO', MODIFICADO_POR: user.usuario, MODIFICADO_EN: ahora }));
+    marcarCambio_();
     bitacora_(user.usuario, 'REACTIVAR', { id: id, ref: anuladas.map(refTexto_).join(', '), campo: 'ESTADO', antes: 'ANULADO', despues: 'ACTIVO', motivo: motivo });
     return ticket_(id);
   } finally {

@@ -1,0 +1,120 @@
+<script>
+/**
+ * Gráficas del dashboard en SVG/HTML propio (sin librerías externas):
+ *  - columnas(): una serie en el tiempo (servicios por día / por hora).
+ *  - barras(): ranking horizontal de un solo color, mayor primero, valor al final de cada barra.
+ * Un solo tono (--series-1), cuadrícula de 1px, barras de máximo 24px con extremo redondeado
+ * de 4px y base recta, y detalle al pasar el cursor o tocar.
+ */
+const Tablero = (() => {
+  const esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const NS = 'http://www.w3.org/2000/svg';
+
+  /* ---------- tooltip compartido ---------- */
+  const tip = () => document.getElementById('tip');
+  function mostrar(ev, html) {
+    const t = tip();
+    t.innerHTML = html;
+    t.classList.remove('hidden');
+    const p = ev.touches ? ev.touches[0] : ev;
+    const x = Math.min(p.clientX + 14, window.innerWidth - t.offsetWidth - 8);
+    const y = p.clientY - t.offsetHeight - 12 < 4 ? p.clientY + 16 : p.clientY - t.offsetHeight - 12;
+    t.style.left = Math.max(8, x) + 'px';
+    t.style.top = y + 'px';
+  }
+  function ocultar() { tip().classList.add('hidden'); }
+  document.addEventListener('scroll', ocultar, true);
+  document.addEventListener('touchstart', ev => { if (!ev.target.closest('[data-tip]')) ocultar(); }, { passive: true });
+  function conTip(el, html) {
+    el.setAttribute('data-tip', '1');
+    el.addEventListener('mousemove', ev => mostrar(ev, html));
+    el.addEventListener('mouseleave', ocultar);
+    el.addEventListener('click', ev => mostrar(ev, html));
+  }
+
+  /* ---------- escala ---------- */
+  function techo(max) {
+    if (max <= 4) return 4;
+    const p = Math.pow(10, Math.floor(Math.log10(max)));
+    const m = max / p;
+    const paso = m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10;
+    return paso * p;
+  }
+  const fmt = n => Math.round(n).toLocaleString('es-CO');
+
+  /** Columna con extremo superior redondeado (4px) y base recta. */
+  function columna(x, y, w, h) {
+    const r = Math.min(4, w / 2, h);
+    return 'M' + x + ',' + (y + h) + 'V' + (y + r) + 'Q' + x + ',' + y + ' ' + (x + r) + ',' + y + 'H' + (x + w - r) + 'Q' + (x + w) + ',' + y + ' ' + (x + w) + ',' + (y + r) + 'V' + (y + h) + 'Z';
+  }
+
+  /**
+   * datos: [{ etiqueta, valor, tip }]; opc: { alto, cadaEtiqueta }
+   */
+  function columnas(el, datos, opc) {
+    opc = opc || {};
+    // Se dibuja al ancho real del contenedor para que el texto mantenga su tamaño.
+    const W = Math.max(280, Math.round(el.clientWidth || 720)), H = opc.alto || 220, mL = 34, mR = 8, mT = 18, mB = 26;
+    const max = techo(Math.max(1, ...datos.map(d => d.valor)));
+    const ancho = W - mL - mR, alto = H - mT - mB;
+    const banda = ancho / Math.max(1, datos.length);
+    const bw = Math.max(2, Math.min(24, banda * 0.7));
+    const y = v => mT + alto - (v / max) * alto;
+    let s = '<svg xmlns="' + NS + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(opc.titulo || 'Gráfica de columnas') + '">';
+    // cuadrícula: 0, 1/2, max
+    [0, max / 2, max].forEach(v => {
+      s += '<line x1="' + mL + '" x2="' + (W - mR) + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="var(--grid)" stroke-width="1"/>';
+      s += '<text class="ax" x="' + (mL - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + fmt(v) + '</text>';
+    });
+    // Una etiqueta cada ~56px de ancho (o la cadencia pedida, si cabe).
+    const cada = Math.max(opc.cadaEtiqueta || 1, Math.ceil(datos.length / Math.max(1, Math.floor(ancho / 56))));
+    let iMax = 0;
+    datos.forEach((d, i) => { if (d.valor > datos[iMax].valor) iMax = i; });
+    datos.forEach((d, i) => {
+      const x0 = mL + i * banda, xc = x0 + banda / 2;
+      s += '<g data-i="' + i + '"><rect class="hit" x="' + x0 + '" y="' + mT + '" width="' + banda + '" height="' + alto + '"/>';
+      if (d.valor > 0) s += '<path d="' + columna(xc - bw / 2, y(d.valor), bw, mT + alto - y(d.valor)) + '" fill="var(--series-1)"/>';
+      s += '</g>';
+      if (i % cada === 0) s += '<text class="ax" x="' + xc + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(d.etiqueta) + '</text>';
+    });
+    // Etiqueta directa solo en el máximo.
+    if (datos.length && datos[iMax].valor > 0) {
+      const xc = mL + iMax * banda + banda / 2;
+      s += '<text class="lbl" x="' + xc + '" y="' + (y(datos[iMax].valor) - 5) + '" text-anchor="middle">' + fmt(datos[iMax].valor) + '</text>';
+    }
+    s += '</svg>';
+    el.innerHTML = s;
+    el.querySelectorAll('g[data-i]').forEach(g => {
+      const d = datos[Number(g.dataset.i)];
+      conTip(g, d.tip || ('<b>' + esc(d.etiqueta) + '</b>' + fmt(d.valor)));
+    });
+  }
+
+  /**
+   * Ranking horizontal. filas: [{ nombre, valor, texto, tip }] ya ordenadas de mayor a menor.
+   * Muestra hasta "max" filas; el resto se agrupa en "Otros".
+   */
+  function barras(el, filas, opc) {
+    opc = opc || {};
+    const tope = opc.max || 8;
+    if (!filas.length) { el.innerHTML = '<p class="muted">Sin datos en el periodo.</p>'; return; }
+    let ver = filas.slice(0, tope);
+    if (filas.length > tope) {
+      const resto = filas.slice(tope);
+      const valor = resto.reduce((a, f) => a + f.valor, 0);
+      ver = ver.concat([{ nombre: 'Otros (' + resto.length + ')', valor: valor, texto: opc.formato ? opc.formato(valor) : fmt(valor),
+        tip: '<b>Otros</b>' + resto.map(f => esc(f.nombre) + ': ' + esc(f.texto || fmt(f.valor))).join('<br>') }]);
+    }
+    const max = Math.max(1, ...ver.map(f => f.valor));
+    el.innerHTML = '<div class="meter">' + ver.map((f, i) => '<div class="n" title="' + esc(f.nombre) + '">' + esc(f.nombre) + '</div>' +
+      '<div class="b" data-i="' + i + '"><i style="width:' + (100 * f.valor / max).toFixed(2) + '%"></i></div>' +
+      '<div class="v">' + esc(f.texto || fmt(f.valor)) + '</div>').join('') + '</div>';
+    el.querySelectorAll('.b[data-i]').forEach(b => {
+      const f = ver[Number(b.dataset.i)];
+      conTip(b, f.tip || ('<b>' + esc(f.nombre) + '</b>' + esc(f.texto || fmt(f.valor))));
+    });
+  }
+
+  return { columnas, barras, fmt };
+})();
+</script>

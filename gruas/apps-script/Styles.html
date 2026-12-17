@@ -99,4 +99,24 @@
   .tbl-wrap { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
   table.t.small { font-size: 13px; }
   table.t.small th { background: #f8fafc; position: sticky; top: 0; }
+  .viz-root { --surface-1: #ffffff; --text-primary: #191919; --text-secondary: #666666; --grid: #e8e8e8; --series-1: #257de0; --track: #f1f5f9; }
+  .kpis-dash { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kpis-dash > div { min-width: 0; overflow-wrap: anywhere; }
+  @media (max-width: 560px) { .kpis-dash { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kpis-dash .delta { font-size: 12px; color: var(--text-secondary); display: block; margin-top: 2px; }
+  .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  @media (max-width: 760px) { .dash-grid { grid-template-columns: 1fr; } }
+  .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .chart .ax { font-size: 11px; fill: var(--text-secondary); }
+  .chart .lbl { font-size: 11px; fill: var(--text-primary); font-weight: 600; }
+  .chart rect.hit { fill: transparent; cursor: pointer; }
+  .chart rect.hit:hover + path, .chart g.on path { opacity: .8; }
+  .meter { display: grid; grid-template-columns: minmax(90px, 34%) 1fr auto; gap: 6px 10px; align-items: center; font-size: 13px; }
+  .meter .n { color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meter .b { height: 14px; background: transparent; position: relative; cursor: pointer; }
+  .meter .b i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--series-1); border-radius: 0 4px 4px 0; min-width: 2px; }
+  .meter .v { color: var(--text-primary); font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+  .meter .mas-items { grid-column: 1 / -1; color: var(--text-secondary); font-size: 12px; }
+  .tip { position: fixed; z-index: 80; background: #191919; color: #fff; font-size: 12px; line-height: 1.4; padding: 7px 9px; border-radius: 8px; pointer-events: none; max-width: 240px; box-shadow: 0 6px 16px rgba(0,0,0,.2); }
+  .tip b { display: block; margin-bottom: 2px; }
 </style>

@@ -28,6 +28,7 @@
   }
   function msg(sel, texto, tipo) { $(sel).innerHTML = texto ? '<div class="msg ' + (tipo || 'err') + '">' + esc(texto) + '</div>' : ''; }
   function toast(t) {
+    document.querySelectorAll('.toast').forEach(x => x.remove());
     const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d);
     setTimeout(() => d.remove(), 2800);
   }
@@ -88,6 +89,7 @@
     $('#hdUser').textContent = r.usuario.nombre + ' · ' + ({ SUPERADMIN: 'Super admin', SUPERVISOR: 'Supervisor', OPERATIVO: 'Operativo' }[r.usuario.rol] || r.usuario.rol);
     $('#tabAdmin').classList.toggle('hidden', r.usuario.rol !== 'SUPERADMIN');
     $('#tabBitacora').classList.toggle('hidden', !esJefe());
+    $('#tabDash').classList.toggle('hidden', !esJefe());
     $('#maxExp').textContent = r.max.exp; $('#maxMe').textContent = r.max.me;
     llenarSelects();
     if (!$('#refs').children.length) nuevoFormulario(true);
@@ -98,12 +100,13 @@
   /* ---------------- pestañas ---------------- */
   function tab(id) {
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === id));
-    ['tNuevo', 'tRecientes', 'tConsultas', 'tBitacora', 'tAdmin'].forEach(t => $('#' + t).classList.toggle('hidden', t !== id));
+    ['tNuevo', 'tRecientes', 'tConsultas', 'tDash', 'tBitacora', 'tAdmin'].forEach(t => $('#' + t).classList.toggle('hidden', t !== id));
     $('#barServ').classList.toggle('hidden', id !== 'tNuevo');
     if (id === 'tRecientes') cargarRecientes();
     if (id === 'tAdmin') cargarAdmin();
     if (id === 'tConsultas') abrirConsultas();
     if (id === 'tBitacora') abrirBitacora();
+    if (id === 'tDash') abrirDash();
     window.scrollTo(0, 0);
   }
   $$('#tabs button').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
@@ -347,14 +350,14 @@
 
   /* ---------------- administración ---------------- */
   const ROL = { SUPERADMIN: 'Super admin', SUPERVISOR: 'Supervisor', OPERATIVO: 'Operativo' };
-  let usuarios = [], listasAdm = {};
+  let usuarios = [], listasAdm = {}, auto = null;
   async function cargarAdmin() {
     $('#cfgEmpresa').value = S.config.empresa || '';
     $('#cfgTel').value = S.config.telefonoEmpresa || '';
     if (!$('#admLista').options.length) $('#admLista').innerHTML = Object.keys(S.etiquetas).map(k => '<option value="' + k + '">' + esc(S.etiquetas[k]) + '</option>').join('');
     try {
-      [usuarios, listasAdm] = await Promise.all([api('usuarios'), api('listasAdmin')]);
-      pintarUsuarios(); pintarLista();
+      [usuarios, listasAdm, auto] = await Promise.all([api('usuarios'), api('listasAdmin'), api('estadoAutomatico')]);
+      pintarUsuarios(); pintarLista(); pintarAuto();
     } catch (e) { if (e.message !== 'SESION' && e.message !== 'PIN') toast(e.message); }
   }
   function pintarUsuarios() {
@@ -705,6 +708,114 @@
     Xlsx.descargar('bitacora_' + fechaISO(new Date()) + '.xlsx', 'Bitacora', cols.map(k => ({ titulo: k.replace('_', ' '), tipo: 'texto' })), bit.filas.map(b => cols.map(k => b[k])));
   });
 
+  /* ---------------- libro compartido, respaldos y tareas ---------------- */
+  function pintarAuto() {
+    const e = auto.espejo;
+    if (e.email && !$('#espEmail').value) $('#espEmail').value = e.email;
+    $('#espEstado').innerHTML = (e.url
+      ? '<div class="muted">' + (e.email ? 'Compartido con <b>' + esc(e.email) + '</b>' : 'Sin compartir') +
+        (e.ultimaSync ? ' · Actualizado ' + esc(e.ultimaSync) + ' · ' + e.filas + ' filas' : '') + (e.pendiente ? ' · hay cambios por copiar' : '') + '</div>' +
+        '<div class="row" style="margin-top:8px;flex-wrap:wrap"><a class="btn sec sm" href="' + esc(e.url) + '" target="_blank" rel="noopener" style="flex:0 0 auto">Abrir libro</a>' +
+        '<button class="btn sec sm" id="espSync" style="flex:0 0 auto">Sincronizar ahora</button>' +
+        (e.email ? '<button class="btn sec sm" id="espQuitar" style="flex:0 0 auto">Quitar acceso</button>' : '') + '</div>'
+      : '<div class="muted">Todavía no se ha creado el libro.</div>') +
+      (!auto.activadores.espejo || !auto.activadores.respaldo
+        ? '<div class="msg info">Las tareas automáticas no están activas. <button class="btn sm" id="autoActivar">Activar</button></div>' : '');
+    $('#resLista').innerHTML = auto.respaldos.length
+      ? '<table class="t">' + auto.respaldos.map(r => '<tr><td>' + esc(r.fecha) + '</td><td><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.nombre) + '</a></td></tr>').join('') + '</table>'
+      : '<p class="muted">Aún no hay respaldos.</p>';
+    const b = (id, accion, ok) => { const el = $(id); if (el) el.addEventListener('click', async () => {
+      try { auto = await api(accion, {}); pintarAuto(); toast(ok); } catch (err) { if (sesionOk(err)) toast(err.message); }
+    }); };
+    b('#espSync', 'sincronizarAhora', 'Libro actualizado');
+    b('#autoActivar', 'activarTareas', 'Tareas automáticas activas');
+    const q = $('#espQuitar');
+    if (q) q.addEventListener('click', async () => {
+      if (!confirm('¿Quitar el acceso de ' + e.email + ' al libro?')) return;
+      try { auto = await api('quitarAccesoEspejo'); $('#espEmail').value = ''; pintarAuto(); toast('Acceso retirado'); } catch (err) { if (sesionOk(err)) toast(err.message); }
+    });
+  }
+  $('#espCompartir').addEventListener('click', async () => {
+    const email = $('#espEmail').value.trim();
+    if (!email) return toast('Escribe el correo del operador.');
+    if (!confirm('Se compartirá el libro de consulta (solo lectura) con ' + email + '. ¿Continuar?')) return;
+    try { auto = await api('configurarEspejo', { email }); pintarAuto(); toast('Libro compartido con ' + email); } catch (e) { if (sesionOk(e)) toast(e.message); }
+  });
+  $('#resAhora').addEventListener('click', async () => {
+    try { auto = await api('respaldarAhora'); pintarAuto(); toast('Respaldo creado'); } catch (e) { if (sesionOk(e)) toast(e.message); }
+  });
+
+  /* ---------------- dashboard ---------------- */
+  const D = { iniciada: false, res: null };
+  function rangoDash(r) {
+    const h = new Date(); let a = new Date(h), b = new Date(h);
+    if (r === 'semana') a.setDate(h.getDate() - 6);
+    if (r === '30') a.setDate(h.getDate() - 29);
+    if (r === 'mes') a = new Date(h.getFullYear(), h.getMonth(), 1);
+    if (r === 'mesant') { a = new Date(h.getFullYear(), h.getMonth() - 1, 1); b = new Date(h.getFullYear(), h.getMonth(), 0); }
+    if (r === 'anio') a = new Date(h.getFullYear(), 0, 1);
+    $('#dDesde').value = fechaISO(a); $('#dHasta').value = fechaISO(b);
+  }
+  $$('#dRapidos [data-r]').forEach(b => b.addEventListener('click', () => { rangoDash(b.dataset.r); cargarDash(); }));
+  $('#dActualizar').addEventListener('click', cargarDash);
+  $('#dBase').addEventListener('change', cargarDash);
+  let tRedim;
+  window.addEventListener('resize', () => {
+    clearTimeout(tRedim);
+    tRedim = setTimeout(() => { if (D.res && !$('#tDash').classList.contains('hidden')) pintarDash(); }, 200);
+  });
+  function abrirDash() {
+    if (D.iniciada) return;
+    D.iniciada = true;
+    rangoDash('mes');
+    cargarDash();
+  }
+  async function cargarDash() {
+    try {
+      D.res = await api('dashboard', { desde: $('#dDesde').value, hasta: $('#dHasta').value, base: $('#dBase').value });
+      if ($('#dBase').options.length <= 1) $('#dBase').innerHTML = '<option value="">Todas las bases</option>' + D.res.bases.map(b => '<option>' + esc(b) + '</option>').join('');
+      pintarDash();
+    } catch (e) { if (sesionOk(e)) toast(e.message); }
+  }
+  const pct = v => (v * 100).toLocaleString('es-CO', { maximumFractionDigits: 1 }) + '%';
+  function delta(act, ant) {
+    if (!ant) return act ? 'sin datos del periodo anterior' : '';
+    const v = Math.round((act - ant) / ant * 100);
+    if (v === 0) return 'igual que el periodo anterior';
+    return (v > 0 ? '▲ +' : '▼ ') + v.toLocaleString('es-CO') + '% vs. periodo anterior';
+  }
+  function fechaCorta(f) { const m = String(f).match(/^\d{4}-(\d{2})-(\d{2})$/); return m ? m[2] + '/' + m[1] : f; }
+  function pintarDash() {
+    const r = D.res, k = r.kpis, a = r.kpisAnterior;
+    $('#dRango').textContent = 'Del ' + fechaCorta(r.desde) + ' al ' + fechaCorta(r.hasta) + (r.base ? ' · Base ' + r.base : '') +
+      (r.anterior ? ' · Se compara con ' + fechaCorta(r.anterior.desde) + ' – ' + fechaCorta(r.anterior.hasta) : '');
+    const tile = (valor, nombre, d) => '<div><b>' + valor + '</b><span>' + nombre + '</span>' + (d ? '<span class="delta">' + esc(d) + '</span>' : '') + '</div>';
+    $('#dKpis').innerHTML =
+      tile(Tablero.fmt(k.servicios), 'Servicios', delta(k.servicios, a.servicios)) +
+      tile(Tablero.fmt(k.expedientes) + ' · ' + Tablero.fmt(k.me), 'Expedientes · M.E', delta(k.expedientes + k.me, a.expedientes + a.me)) +
+      tile(peso(k.costo), 'Costo total', delta(k.costo, a.costo)) +
+      tile(peso(k.costoPromedio), 'Costo promedio por servicio', delta(k.costoPromedio, a.costoPromedio)) +
+      tile(Tablero.fmt(k.km), 'Kilómetros', delta(k.km, a.km)) +
+      tile(pct(k.pctNoEfectivos), 'Fallidos o cancelados', Tablero.fmt(k.noEfectivos) + ' servicio' + (k.noEfectivos === 1 ? '' : 's')) +
+      tile((r.porDia.length ? k.servicios / r.porDia.length : 0).toLocaleString('es-CO', { maximumFractionDigits: 1 }), 'Servicios por día (promedio)', '') +
+      tile(r.porTecnico[0] ? esc(r.porTecnico[0].nombre) : '—', 'Técnico con más servicios', r.porTecnico[0] ? Tablero.fmt(r.porTecnico[0].servicios) + ' servicios' : '');
+    Tablero.columnas($('#dDia'), r.porDia.map(d => ({ etiqueta: fechaCorta(d.fecha), valor: d.servicios })), { titulo: 'Servicios por día' });
+    $('#dDiaTabla').innerHTML = '<table class="t small">' + r.porDia.filter(d => d.servicios).map(d => '<tr><td>' + esc(d.fecha) + '</td><td style="text-align:right">' + d.servicios + '</td></tr>').join('') + '</table>';
+    const hh = h => String(h).padStart(2, '0');
+    Tablero.columnas($('#dHora'), r.porHora.map(h => ({ etiqueta: hh(h.hora), valor: h.servicios, tip: '<b>' + hh(h.hora) + ':00 – ' + hh(h.hora) + ':59</b>' + h.servicios + ' servicios' })), { alto: 170, cadaEtiqueta: 3, titulo: 'Servicios por hora' });
+    const det = f => '<b>' + esc(f.nombre) + '</b>' + Tablero.fmt(f.servicios) + ' servicios<br>Costo: ' + peso(f.costo) + '<br>K.M: ' + Tablero.fmt(f.km);
+    const rank = (el, filas) => Tablero.barras($(el), filas.map(f => ({ nombre: f.nombre, valor: f.servicios, texto: Tablero.fmt(f.servicios), tip: det(f) })));
+    rank('#dAseg', r.porAseguradora);
+    rank('#dServ', r.porServicio);
+    rank('#dBaseG', r.porBase);
+    rank('#dClase', r.porClase);
+    rank('#dGrua', r.porGrua);
+    rank('#dOper', r.porOperador);
+    const tec = r.porTecnico.slice().sort((x, y) => y.km - x.km || y.servicios - x.servicios);
+    Tablero.barras($('#dTec'), tec.map(f => ({ nombre: f.nombre, valor: f.km, texto: Tablero.fmt(f.km) + ' km', tip: det(f) })), { formato: v => Tablero.fmt(v) + ' km' });
+  }
+
   iniciar();
 })();
+
 </script>

@@ -35,6 +35,13 @@ function acciones_() {
   anular: { roles: ROLES, fn: anularServicio_ },
   reactivar: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: reactivarServicio_ },
   bitacora: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: verBitacora_ },
+  dashboard: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: dashboard_ },
+  estadoAutomatico: { roles: ['SUPERADMIN'], fn: estadoAutomatico_ },
+  configurarEspejo: { roles: ['SUPERADMIN'], fn: configurarEspejo_ },
+  quitarAccesoEspejo: { roles: ['SUPERADMIN'], fn: quitarAccesoEspejo_ },
+  sincronizarAhora: { roles: ['SUPERADMIN'], fn: sincronizarAhora_ },
+  respaldarAhora: { roles: ['SUPERADMIN'], fn: respaldarAhora_ },
+  activarTareas: { roles: ['SUPERADMIN'], fn: activarTareas_ },
   listasAdmin: { roles: ['SUPERADMIN'], fn: () => listasAdmin_() },
   editarLista: { roles: ['SUPERADMIN'], fn: editarLista_ },
   usuarios: { roles: ['SUPERADMIN'], fn: usuarios_ },
@@ -103,6 +110,8 @@ function instalar() {
     sh.getRange(2, col('COSTO_PROMEDIO'), sh.getMaxRows() - 1, 1).setNumberFormat('$#,##0');
     sh.getRange(2, col('CREADO_EN'), sh.getMaxRows() - 1, 1).setNumberFormat('yyyy-mm-dd hh:mm');
   }
+  // Tareas automáticas: sincronizar el libro del operador y respaldo semanal.
+  asegurarActivadores_();
   console.log('Instalación lista. Libro: ' + ss.getUrl());
   return ss.getUrl();
 }

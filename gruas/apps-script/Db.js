@@ -54,8 +54,10 @@ const Db = {
     const h = this.headers(sh);
     const rng = sh.getRange(row, 1, 1, h.length);
     const cur = rng.getValues()[0];
-    h.forEach((k, j) => { if (obj[k] !== undefined) cur[j] = safeCell_(obj[k]); });
-    rng.setValues([cur]);
+    h.forEach((k, j) => { if (obj[k] !== undefined) cur[j] = obj[k]; });
+    // Toda la fila pasa por safeCell_: al reescribir, los textos numéricos (expedientes,
+    // teléfonos, horas) deben seguir siendo texto.
+    rng.setValues([cur.map(safeCell_)]);
   },
 
   /** Crea hojas y encabezados faltantes (idempotente). */

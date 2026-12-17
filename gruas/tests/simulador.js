@@ -41,6 +41,8 @@ class Range {
   setFontWeight() { return this; }
   setBackground() { return this; }
   setNumberFormat() { return this; }
+  setFontColor() { return this; }
+  createFilter() { this.sh.filtro = true; return this; }
 }
 class Sheet {
   constructor(name) { this.name = name; this.data = []; }
@@ -51,6 +53,8 @@ class Sheet {
   getDataRange() { return new Range(this, 1, 1, this.getLastRow(), this.getLastColumn()); }
   setFrozenRows() {}
   setColumnWidths() {}
+  clearContents() { this.data = []; return this; }
+  getFilter() { return this.filtro ? {} : null; }
 }
 class Spreadsheet {
   constructor(name) { this.id = 'SS' + (++seq); this.name = name; this.sheets = { 'Hoja 1': new Sheet('Hoja 1') }; spreadsheets[this.id] = this; }
@@ -62,6 +66,37 @@ class Spreadsheet {
   deleteSheet(s) { delete this.sheets[s.name]; }
   setSpreadsheetTimeZone() {}
 }
+/* Drive: archivos (los libros) y carpetas */
+const driveFiles = {};
+const folders = {};
+function driveFile(id) {
+  if (!driveFiles[id]) {
+    driveFiles[id] = {
+      id, viewers: [], trashed: false, creado: new Date(), nombre: (spreadsheets[id] || {}).name || id,
+      addViewer(e) { if (this.viewers.indexOf(e) === -1) this.viewers.push(e); return this; },
+      removeViewer(e) { this.viewers = this.viewers.filter(v => v !== e); return this; },
+      setShareableByEditors() { return this; },
+      getName() { return this.nombre; }, getUrl() { return 'https://drive/' + id; }, getDateCreated() { return this.creado; },
+      setTrashed(t) { this.trashed = t; }, isTrashed() { return this.trashed; },
+      makeCopy(nombre, carpeta) {
+        const copia = new Spreadsheet(nombre);
+        Object.keys(spreadsheets[id].sheets).forEach(n => { copia.sheets[n] = new Sheet(n); copia.sheets[n].data = JSON.parse(JSON.stringify(spreadsheets[id].sheets[n].data)); });
+        const f = driveFile(copia.getId());
+        f.nombre = nombre; f.creado = new Date(Date.now() + (++seq));
+        carpeta.archivos.push(f);
+        return f;
+      },
+    };
+  }
+  return driveFiles[id];
+}
+function folder(nombre) {
+  const f = { id: 'F' + (++seq), nombre, archivos: [], getId() { return this.id; },
+    getFiles() { let i = 0; const a = this.archivos; return { hasNext: () => i < a.length, next: () => a[i++] }; } };
+  folders[f.id] = f;
+  return f;
+}
+const triggers = [];
 const cacheStore = {};
 const propsStore = {};
 const fmt = (d, tz, f) => {
@@ -80,6 +115,17 @@ const ctx = {
   PropertiesService: { getScriptProperties: () => ({
     getProperty: k => (k in propsStore ? propsStore[k] : null), setProperty: (k, v) => { propsStore[k] = String(v); },
   }) },
+  DriveApp: {
+    getFileById: id => { if (!spreadsheets[id]) throw new Error('no file'); return driveFile(id); },
+    createFolder: n => folder(n),
+    getFolderById: id => { if (!folders[id]) throw new Error('no folder'); return folders[id]; },
+  },
+  ScriptApp: {
+    WeekDay: { MONDAY: 'MONDAY' },
+    getProjectTriggers: () => triggers.slice(),
+    newTrigger: fn => { const b = { timeBased: () => b, everyMinutes: () => b, onWeekDay: () => b, atHour: () => b, inTimezone: () => b,
+      create: () => { triggers.push({ getHandlerFunction: () => fn }); return b; } }; return b; },
+  },
   Utilities: {
     DigestAlgorithm: { SHA_256: 'sha256' },
     computeDigest: (alg, s) => Array.from(crypto.createHash(alg).update(String(s), 'utf8').digest()).map(b => (b > 127 ? b - 256 : b)),
@@ -92,6 +138,7 @@ vm.createContext(ctx);
 const dir = path.join(__dirname, '..', 'apps-script');
 fs.readdirSync(dir).filter(f => f.endsWith('.js')).sort().forEach(f => vm.runInContext(fs.readFileSync(path.join(dir, f), 'utf8'), ctx, { filename: f }));
 const run = code => vm.runInContext(code, ctx);
+ctx.__mocks = { spreadsheets, driveFiles, triggers };
 
 /* ---------------- Pruebas ---------------- */
 let ok = 0;
@@ -421,6 +468,115 @@ test('teléfono: hasta 2 números separados por guion, guardados como texto y bu
   assert.equal(api(tSup, 'consultar', { texto: { TELEFONO: '3001234567-3109876543' } }).filas[0].ID_SERVICIO, s.id);
   const d2 = base(); d2.TELEFONO = '6057654321'; d2.refs = [{ tipo: 'EXPEDIENTE', numero: 'TEL-1', destino: 'X' }];
   assert.equal(api(tOp, 'guardarServicio', d2).telefono, '6057654321');
+});
+
+/* ---------------- Fase 3: dashboard, libro espejo, respaldos ---------------- */
+test('instalar deja creadas las tareas automáticas (sin duplicarlas)', () => {
+  const fns = triggers.map(t => t.getHandlerFunction()).sort();
+  assert.deepEqual(fns, ['tareaRespaldoSemanal', 'tareaSincronizarEspejo']);
+});
+
+test('dashboard: KPIs, comparación con el periodo anterior y rankings (solo activos)', () => {
+  throws(() => api(tOp, 'dashboard', {}), /permiso/);
+  throws(() => api(tSup, 'dashboard', { desde: '2026-12-10', hasta: '2026-12-01' }), /Rango/);
+  const t = api(tSup, 'dashboard', { desde: '2026-12-01', hasta: '2026-12-31' });
+  const act = tabla('SERVICIOS').filter(f => f.ESTADO === 'ACTIVO' && run(`fechaStr_(new Date(${f.FECHA.getTime()}))`) >= '2026-12-01');
+  const ids = [...new Set(act.map(f => f.ID_SERVICIO))];
+  assert.equal(t.kpis.servicios, ids.length);
+  assert.equal(t.kpis.costo, act.reduce((a, f) => a + (Number(f.COSTO_PROMEDIO) || 0), 0));
+  assert.equal(t.kpis.expedientes, act.filter(f => f.TIPO_REF === 'EXPEDIENTE').length);
+  assert.equal(t.porDia.length, 31);
+  assert.equal(t.porDia.reduce((a, d) => a + d.servicios, 0), ids.length);
+  assert.equal(t.porHora.reduce((a, d) => a + d.servicios, 0), ids.length);
+  assert.equal(t.anterior.desde, '2026-11-01'); assert.equal(t.anterior.hasta, '2026-11-30');
+  assert.deepEqual(run("rangoAnterior_('2026-03-01', '2026-03-31')"), { desde: '2026-02-01', hasta: '2026-02-28', dias: 28 });
+  assert.deepEqual(run("rangoAnterior_('2026-12-10', '2026-12-16')"), { desde: '2026-12-03', hasta: '2026-12-09', dias: 7 });
+  assert.deepEqual(run("rangoAnterior_('2026-01-01', '2026-01-15')"), { desde: '2025-12-17', hasta: '2025-12-31', dias: 15 });
+  assert.equal(t.kpisAnterior.servicios, 1);                 // el de noviembre (S-000007)
+  assert.equal(t.porAseguradora.reduce((a, r) => a + r.servicios, 0), ids.length);
+  assert.ok(t.porAseguradora[0].servicios >= t.porAseguradora[t.porAseguradora.length - 1].servicios);
+  assert.ok(t.porTecnico.some(r => r.nombre === 'CARLOS' && r.km > 0));
+  assert.ok(!t.porServicio.some(r => r.nombre === '' ));
+  const porBase = api(tSup, 'dashboard', { desde: '2026-12-01', hasta: '2026-12-31', base: 'VALLEDUPAR' });
+  assert.ok(porBase.kpis.servicios > 0 && porBase.porBase.length === 1 && porBase.porBase[0].nombre === 'VALLEDUPAR');
+  // Un servicio anulado no cuenta.
+  const antes = t.kpis.servicios;
+  const id = ids[0];
+  api(tSup, 'anular', { id, motivo: 'prueba de tablero' });
+  assert.equal(api(tSup, 'dashboard', { desde: '2026-12-01', hasta: '2026-12-31' }).kpis.servicios, antes - 1);
+  api(tSup, 'reactivar', { id, motivo: 'prueba de tablero', confirmarDuplicado: true });
+  const fila = tabla('SERVICIOS').find(f => f.ID_SERVICIO === id);
+  assert.equal(typeof fila.NUMERO_REF === 'string' || fila.NUMERO_REF === '', true);   // anular/reactivar no convierte textos en números
+  assert.equal(typeof fila.TELEFONO, 'string');
+  assert.equal(typeof fila.HORA, 'string');
+});
+
+test('libro espejo: se crea, se comparte como lector y copia activos y anulados', () => {
+  throws(() => api(tSup, 'configurarEspejo', { email: 'x@gmail.com' }), /permiso/);
+  throws(() => api(tAdmin, 'configurarEspejo', { email: 'no-es-correo' }), /correo válido/);
+  const e = api(tAdmin, 'configurarEspejo', { email: 'Operador.Cliente@Gmail.com' });
+  assert.equal(e.espejo.email, 'operador.cliente@gmail.com');
+  const id = propsStore.ESPEJO_ID;
+  assert.deepEqual(ctx.__mocks.driveFiles[id].viewers, ['operador.cliente@gmail.com']);
+  const sh = ctx.__mocks.spreadsheets[id].getSheetByName('SERVICIOS');
+  const filasMaestro = tabla('SERVICIOS').filter(f => f.ESTADO === 'ACTIVO' || f.ESTADO === 'ANULADO');
+  assert.equal(sh.data.length - 1, filasMaestro.length);
+  assert.equal(sh.data[0][0], 'ID SERVICIO');
+  assert.equal(sh.data[0][2], 'EXPEDIENTE / M.E');
+  assert.equal(sh.data[0].length, 31);                       // todas las columnas
+  const iE = sh.data[0].indexOf('ESTADO');
+  assert.ok(!sh.data.some(r => r[iE] === 'RETIRADA'));
+  assert.equal(typeof sh.data[1][2], 'string');              // el expediente sigue como texto
+  assert.ok(sh.filtro);
+  assert.equal(e.espejo.filas, filasMaestro.length);
+  assert.ok(!ctx.__mocks.spreadsheets[id].getSheetByName('Hoja 1'));
+  // Cambiar el correo quita el acceso al anterior.
+  api(tAdmin, 'configurarEspejo', { email: 'otro@gmail.com' });
+  assert.deepEqual(ctx.__mocks.driveFiles[id].viewers, ['otro@gmail.com']);
+  assert.equal(propsStore.ESPEJO_ID, id);                    // reutiliza el mismo libro
+  api(tAdmin, 'quitarAccesoEspejo', {});
+  assert.deepEqual(ctx.__mocks.driveFiles[id].viewers, []);
+  api(tAdmin, 'configurarEspejo', { email: 'operador.cliente@gmail.com' });
+});
+
+test('libro espejo: la tarea automática solo copia cuando hubo cambios', () => {
+  const id = propsStore.ESPEJO_ID;
+  const sh = () => ctx.__mocks.spreadsheets[id].getSheetByName('SERVICIOS');
+  assert.equal(propsStore.ESPEJO_PENDIENTE, '0');
+  const n = sh().data.length;
+  sh().data.push(['MARCA']);                                 // si la tarea copiara, esta fila desaparecería
+  run('tareaSincronizarEspejo()');
+  assert.equal(sh().data.length, n + 1);
+  const d = base(); d.refs = [{ tipo: 'EXPEDIENTE', numero: 'ESP-1', destino: 'X' }];
+  api(tOp, 'guardarServicio', d);
+  assert.equal(propsStore.ESPEJO_PENDIENTE, '1');
+  run('tareaSincronizarEspejo()');
+  assert.equal(sh().data.length, n + 1);                     // n filas + la nueva; la fila "MARCA" se fue
+  assert.ok(sh().data.some(r => r[2] === 'ESP-1'));
+  assert.equal(propsStore.ESPEJO_PENDIENTE, '0');
+  // Corregir y anular también marcan cambios.
+  const e = api(tOp, 'paraEditar', { id: sh().data.find(r => r[2] === 'ESP-1')[0] });
+  api(tOp, 'corregir', Object.assign({}, e.comun, { id: e.id, motivo: 'probar espejo', ASEGURADO: 'Otro Nombre', refs: e.refs }));
+  assert.equal(propsStore.ESPEJO_PENDIENTE, '1');
+  run('tareaSincronizarEspejo()');
+  const iA = sh().data[0].indexOf('ASEGURADO');
+  assert.equal(sh().data.find(r => r[2] === 'ESP-1')[iA], 'OTRO NOMBRE');
+});
+
+test('respaldos: copia completa en su carpeta y conserva los últimos 8', () => {
+  throws(() => api(tSup, 'respaldarAhora', {}), /permiso/);
+  let e;
+  for (let i = 0; i < 10; i++) e = api(tAdmin, 'respaldarAhora', {});
+  assert.equal(e.respaldos.length, 8);
+  assert.ok(/^Respaldo BD Servicios \d{4}-\d{2}-\d{2} \d{4}$/.test(e.respaldos[0].nombre));
+  assert.ok(!('_f' in e.respaldos[0]));
+  const copia = Object.values(ctx.__mocks.spreadsheets).find(x => x.name === e.respaldos[0].nombre);
+  assert.equal(copia.getSheetByName('SERVICIOS').data.length, ctx.__mocks.spreadsheets[propsStore.DB_ID].getSheetByName('SERVICIOS').data.length);
+  run('tareaRespaldoSemanal()');
+  assert.equal(api(tAdmin, 'estadoAutomatico', {}).respaldos.length, 8);
+  assert.ok(tabla('BITACORA').some(b => b.ACCION === 'RESPALDO' && b.USUARIO === 'sistema'));
+  const st = api(tAdmin, 'estadoAutomatico', {});
+  assert.ok(st.activadores.espejo && st.activadores.respaldo);
 });
 
 test('logout invalida la sesión', () => {

@@ -5,7 +5,7 @@
 
 const APP = {
   NOMBRE: 'Servicios Grúas',
-  VERSION: '1.0.0-fase1',
+  VERSION: '1.3.0-fase3',
   ZONA_HORARIA: 'America/Bogota',
   SESION_HORAS: 6,            // máximo de CacheService; se renueva con cada uso
   MAX_INTENTOS_LOGIN: 5,

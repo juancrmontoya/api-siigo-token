@@ -132,6 +132,7 @@ function guardarServicio_(user, d) {
       ID_SERVICIO: id, FECHA: fechaDate_(x.comun.FECHA), ESTADO: 'ACTIVO', CREADO_POR: user.usuario, CREADO_EN: ahora,
     }));
     Db.insertMany(ss_(), 'SERVICIOS', filas);
+    marcarCambio_();
     bitacora_(user.usuario, 'CREAR', {
       id: id, ref: x.refs.map(r => (r.NUMERO_REF ? r.TIPO_REF + ' ' + r.NUMERO_REF : r.TIPO_REF)).join(', '),
       despues: filas.length + ' fila(s)',

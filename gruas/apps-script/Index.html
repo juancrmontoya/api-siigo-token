@@ -51,6 +51,7 @@
       <button data-tab="tNuevo" class="on">Nuevo servicio</button>
       <button data-tab="tRecientes">Recientes</button>
       <button data-tab="tConsultas">Consultas</button>
+      <button data-tab="tDash" class="hidden" id="tabDash">Dashboard</button>
       <button data-tab="tBitacora" class="hidden" id="tabBitacora">Bitácora</button>
       <button data-tab="tAdmin" class="hidden" id="tabAdmin">Administración</button>
     </nav>
@@ -183,6 +184,41 @@
         <div class="row" id="cPaginas" style="justify-content:center"></div>
       </div>
 
+      <!-- Dashboard -->
+      <div id="tDash" class="hidden viz-root">
+        <div class="card">
+          <div class="grid">
+            <div><label>Desde</label><input type="date" id="dDesde"></div>
+            <div><label>Hasta</label><input type="date" id="dHasta"></div>
+            <div class="full chips" id="dRapidos">
+              <button type="button" class="btn sec sm" data-r="semana">Últimos 7 días</button>
+              <button type="button" class="btn sec sm" data-r="30">Últimos 30 días</button>
+              <button type="button" class="btn sec sm" data-r="mes">Este mes</button>
+              <button type="button" class="btn sec sm" data-r="mesant">Mes anterior</button>
+              <button type="button" class="btn sec sm" data-r="anio">Este año</button>
+            </div>
+            <div><label>Base</label><select id="dBase"><option value="">Todas las bases</option></select></div>
+            <div style="display:flex;align-items:flex-end"><button type="button" class="btn block" id="dActualizar">Actualizar</button></div>
+          </div>
+        </div>
+        <p class="muted" id="dRango" style="margin:0 0 8px"></p>
+        <div class="kpis kpis-dash" id="dKpis"></div>
+        <div class="card"><h3>Servicios por día</h3><div id="dDia" class="chart"></div>
+          <details class="mas"><summary>Ver datos</summary><div id="dDiaTabla"></div></details></div>
+        <div class="dash-grid">
+          <div class="card"><h3>Por aseguradora</h3><div id="dAseg"></div></div>
+          <div class="card"><h3>Por tipo de servicio</h3><div id="dServ"></div></div>
+          <div class="card"><h3>Por base</h3><div id="dBaseG"></div></div>
+          <div class="card"><h3>Por clase de vehículo</h3><div id="dClase"></div></div>
+          <div class="card"><h3>Técnicos · kilómetros</h3><div id="dTec"></div></div>
+          <div class="card"><h3>Grúas · servicios</h3><div id="dGrua"></div></div>
+          <div class="card"><h3>Servicios por hora del día</h3><div id="dHora" class="chart"></div></div>
+          <div class="card"><h3>Registrados por usuario</h3><div id="dOper"></div></div>
+        </div>
+        <p class="muted">Solo se cuentan servicios activos (no anulados). El costo es la suma del costo promedio de cada expediente o M.E. Pasa el cursor o toca una barra para ver el detalle.</p>
+      </div>
+      <div class="tip hidden" id="tip"></div>
+
       <!-- Bitácora -->
       <div id="tBitacora" class="hidden">
         <div class="card">
@@ -223,6 +259,21 @@
             <button class="btn sm" id="admListaAgregar" style="flex:0 0 auto">Agregar</button>
           </div>
           <table class="t" style="margin-top:8px"><tbody id="admListaValores"></tbody></table>
+        </div>
+        <div class="card">
+          <h3>Libro compartido con el operador (solo lectura)</h3>
+          <p class="muted" style="margin-top:-4px">Un libro aparte de Google Sheets con todas las columnas de los servicios activos y anulados. Se comparte como lector con el correo que indiques y se actualiza solo cada 10 minutos cuando hay cambios. El operador no ve la bitácora, los usuarios ni la configuración.</p>
+          <div class="row" style="flex-wrap:wrap">
+            <input id="espEmail" type="email" placeholder="correo@gmail.com" style="flex:2 1 220px">
+            <button class="btn sm" id="espCompartir" style="flex:0 0 auto">Crear / compartir</button>
+          </div>
+          <div id="espEstado" style="margin-top:10px"></div>
+        </div>
+        <div class="card">
+          <h3>Respaldos</h3>
+          <p class="muted" style="margin-top:-4px">Copia completa del libro maestro cada lunes a las 2 a. m., en la carpeta "Respaldos Servicios Grúas" de tu Drive. Se conservan las últimas 8 copias.</p>
+          <button class="btn sec sm" id="resAhora">Respaldar ahora</button>
+          <div id="resLista" style="margin-top:10px"></div>
         </div>
         <div class="card">
           <h3>Configuración</h3>
@@ -280,6 +331,7 @@
   <script>window.BOOT = <?!= boot ?>;</script>
   <?!= include('Ticket'); ?>
   <?!= include('Xlsx'); ?>
+  <?!= include('Tablero'); ?>
   <?!= include('App'); ?>
 </body>
 </html>

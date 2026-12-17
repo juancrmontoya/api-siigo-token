@@ -1,4 +1,4 @@
-# App de servicios de grúa (Google Apps Script) · Fases 1 y 2
+# App de servicios de grúa (Google Apps Script) · Fases 1, 2 y 3
 
 App web para registrar servicios de grúa desde el celular o el computador, con ingreso por usuario
 y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
@@ -56,7 +56,32 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
     a Excel.
   - Solo la ven el supervisor y el super admin.
 
-Pendiente para la fase 3: dashboard, libro espejo para el Gmail del operador y respaldos.
+## Qué incluye la fase 3
+
+- **Dashboard** (supervisor y super admin), con filtro de fechas y de base:
+  - Indicadores: servicios, expedientes y M.E, costo total, costo promedio por servicio,
+    kilómetros, % de fallidos o cancelados, servicios por día y técnico con más servicios.
+  - Cada indicador se compara con el periodo anterior. Un mes completo se compara con el mes
+    anterior completo; cualquier otro rango, con los mismos días justo antes.
+  - Gráficas: servicios por día y por hora; por aseguradora, tipo de servicio, base, clase de
+    vehículo, grúa y usuario que registró; y kilómetros por técnico. Al pasar el cursor o tocar
+    una barra se ve el detalle.
+  - Solo se cuentan servicios activos; los anulados no suman.
+- **Libro compartido con el operador** (Administración, solo super admin):
+  - Escribe el Gmail del operador y pulsa *Crear / compartir*. Se crea en tu Drive el libro
+    "Consulta Servicios Grúas (solo lectura)" y se comparte con ese correo como **lector**.
+  - Trae todas las columnas (costo incluido) de los servicios activos y anulados, con
+    encabezados legibles, filtros y una hoja INFO con la fecha de actualización. Las filas
+    retiradas en correcciones, la bitácora, los usuarios y la configuración no se copian.
+  - Se actualiza solo cada 10 minutos, únicamente si hubo cambios. También hay un botón
+    *Sincronizar ahora*.
+  - Si cambias el correo, se quita el acceso al anterior. *Quitar acceso* lo retira sin borrar el libro.
+- **Respaldos automáticos:** cada lunes a las 2 a. m. se hace una copia completa del libro maestro
+  en la carpeta "Respaldos Servicios Grúas" de tu Drive. Se guardan las últimas 8 copias y las
+  más viejas van a la papelera. También hay un botón *Respaldar ahora*.
+- **Corrección importante:** al anular, reactivar o corregir un servicio, la app reescribía la
+  fila completa y Sheets podía convertir en número los expedientes, los teléfonos o la hora
+  (por ejemplo, perder ceros a la izquierda). Ahora toda la fila se guarda protegida como texto.
 
 ## Hojas del libro (se crean solas)
 
@@ -94,9 +119,14 @@ Pendiente para la fase 3: dashboard, libro espejo para el Gmail del operador y r
 7. En el celular, abre la URL en Chrome (Android) o Safari (iPhone) y usa
    *Agregar a pantalla de inicio* para tenerla como una app.
 
-**Si ya tenías instalada la fase 1:** copia los archivos nuevos (`Consultas.js`, `Correcciones.js`,
-`Xlsx.html`), reemplaza los demás y publica una nueva versión (abajo). No hace falta volver a
-ejecutar `instalar()`; los datos existentes siguen funcionando.
+**Si ya tenías instalada la fase 1 o 2:**
+1. Copia los archivos nuevos (`Dashboard.js`, `Automatico.js`, `Tablero.html` y, si vienes de la
+   fase 1, `Consultas.js`, `Correcciones.js` y `Xlsx.html`) y reemplaza los demás.
+2. Ejecuta otra vez `instalar()` desde el editor. No borra ni duplica nada: crea las dos tareas
+   programadas (sincronización y respaldo) y Google te pedirá **aceptar permisos nuevos de
+   Drive**, que se usan para compartir el libro y guardar los respaldos. También puedes usar el
+   botón *Activar* en Administración.
+3. Publica una nueva versión (abajo).
 
 Para publicar cambios sin cambiar la URL:
 *Implementar → Gestionar implementaciones → Editar (lápiz) → Versión: Nueva versión*.
@@ -120,13 +150,15 @@ Prueba el botón 1 en los celulares de los operadores. Si no funciona, el 2 es l
 node gruas/tests/simulador.js
 ```
 
-El simulador reemplaza Sheets, Cache, Lock y Properties en memoria y ejecuta 26 pruebas:
+El simulador reemplaza Sheets, Cache, Lock, Properties, Drive y los activadores en memoria y ejecuta 31 pruebas:
 instalación, ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes
 y M.E, "No aplica", duplicados, validaciones, números con puntos de miles, protección contra
 fórmulas, ticket, recientes, administración de usuarios y listas, consultas con todos los
 filtros y totales, corrección campo por campo con bitácora, retiro y alta de filas, conflictos,
-valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora, teléfono doble y
-cierre de sesión.
+valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora, teléfono doble, dashboard
+(indicadores y periodo anterior), libro compartido (crear, cambiar correo, quitar acceso,
+sincronización solo con cambios), respaldos con límite de 8, que los textos no se conviertan en
+números al anular o reactivar, y cierre de sesión.
 
 ## Listas depuradas desde el Excel
 
