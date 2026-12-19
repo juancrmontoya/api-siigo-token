@@ -9,7 +9,7 @@
  */
 
 const CAMPOS_COMUNES = ['SERVICIO', 'FECHA', 'HORA', 'ASEGURADORA', 'COORDINADOR', 'ASEGURADO', 'TELEFONO', 'PLACA', 'MARCA', 'LINEA',
-  'CLASE_VEHICULO', 'BASE', 'ORIGEN', 'OBSERVACIONES', 'KM', 'GRUA_1', 'TECNICO_1', 'KM_TEC_1', 'GRUA_2', 'TECNICO_2', 'KM_TEC_2'];
+  'CLASE_VEHICULO', 'BASE', 'ORIGEN', 'OBSERVACIONES', 'COMENTARIOS', 'KM', 'GRUA_1', 'TECNICO_1', 'KM_TEC_1', 'GRUA_2', 'TECNICO_2', 'KM_TEC_2'];
 const CAMPOS_REF = ['TIPO_REF', 'NUMERO_REF', 'DESTINO', 'COSTO_PROMEDIO'];
 
 /** Valor comparable/legible de un campo, tal como se ve en la app. */
@@ -166,9 +166,14 @@ function reactivarServicio_(user, d) {
 
 /** Bitácora: de un servicio (d.id) o general con filtros. Más reciente primero. */
 function verBitacora_(user, d) {
-  exigirRol_(user, ['SUPERADMIN', 'SUPERVISOR']);
   d = d || {};
   const id = str_(d.id, 20);
+  // El operativo solo ve el historial de los servicios que él registró.
+  if (user.rol !== 'SUPERADMIN' && user.rol !== 'SUPERVISOR') {
+    if (!id) throw new Error('No tienes permiso para esta acción.');
+    const filas = filasServicio_(id);
+    if (!filas.length || String(filas[0].CREADO_POR) !== user.usuario) throw new Error('Solo puedes ver el historial de los servicios que tú registraste.');
+  }
   const desde = str_(d.desde, 10), hasta = str_(d.hasta, 10);
   const usuario = str_(d.usuario, 30), accion = str_(d.accion, 30);
   const q = norm_(str_(d.q, 100));
@@ -189,4 +194,35 @@ function verBitacora_(user, d) {
     out.push(r);
   }
   return out;
+}
+
+/** Largo máximo de la celda de comentarios y de cada comentario nuevo. */
+const COMENTARIOS_MAX = 5000;
+const COMENTARIO_MAX = 500;
+
+/**
+ * Agrega un comentario al servicio. Lo puede hacer cualquier usuario en cualquier momento, sin
+ * motivo. No reemplaza lo anterior: suma una línea "dd/MM/yyyy HH:mm usuario: texto".
+ */
+function comentarServicio_(user, d) {
+  const id = str_(d.id, 20);
+  const texto = txt_(d.texto, COMENTARIO_MAX).replace(/\s*\n\s*/g, ' ').trim();
+  if (texto.length < 2) throw new Error('Escribe el comentario.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    const filas = filasServicio_(id).filter(f => f.ESTADO !== 'RETIRADA');
+    if (!filas.length) throw new Error('El servicio no existe.');
+    const anterior = String(filas[0].COMENTARIOS || '');
+    const linea = Utilities.formatDate(ahora_(), APP.ZONA_HORARIA, 'dd/MM/yyyy HH:mm') + ' ' + user.usuario + ': ' + texto;
+    const nuevo = anterior ? anterior + '\n' + linea : linea;
+    if (nuevo.length > COMENTARIOS_MAX) throw new Error('Este servicio ya tiene demasiados comentarios. Pide al supervisor que los resuma.');
+    const ss = ss_();
+    filas.forEach(f => Db.update(ss, 'SERVICIOS', f._fila, { COMENTARIOS: nuevo }));
+    bitacora_(user.usuario, 'COMENTAR', { id: id, campo: 'COMENTARIOS', despues: texto });
+    marcarCambio_();
+    return { id: id, comentarios: nuevo };
+  } finally {
+    lock.releaseLock();
+  }
 }

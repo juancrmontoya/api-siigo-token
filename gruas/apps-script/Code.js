@@ -34,7 +34,8 @@ function acciones_() {
   corregir: { roles: ROLES, fn: corregirServicio_ },
   anular: { roles: ROLES, fn: anularServicio_ },
   reactivar: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: reactivarServicio_ },
-  bitacora: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: verBitacora_ },
+  comentar: { roles: ROLES, fn: comentarServicio_ },
+  bitacora: { roles: ROLES, fn: verBitacora_ },
   dashboard: { roles: ['SUPERADMIN', 'SUPERVISOR'], fn: dashboard_ },
   estadoAutomatico: { roles: ['SUPERADMIN'], fn: estadoAutomatico_ },
   configurarEspejo: { roles: ['SUPERADMIN'], fn: configurarEspejo_ },
@@ -59,6 +60,7 @@ function api(token, accion, datos) {
     exigirRol_(user, def.roles);
     // Con PIN temporal solo se permite cambiarlo.
     if (user.cambiarPin && accion !== 'cambiarMiPin' && accion !== 'inicio') throw new Error('CAMBIAR_PIN');
+    actualizarEsquema_();
     return plain_(def.fn(user, datos || {}));
   } catch (e) {
     if (!/^(SESION_EXPIRADA|CAMBIAR_PIN|DUPLICADO)/.test(e.message)) console.error('api', accion, e);
@@ -82,6 +84,7 @@ function instalar() {
   }
   ss.setSpreadsheetTimeZone(APP.ZONA_HORARIA);
   Db.ensureSchema(ss, SCHEMA);
+  props.setProperty('ESQUEMA_VERSION', APP.VERSION);
 
   const listas = Db.all(ss, 'LISTAS');
   const nuevas = [];
@@ -114,4 +117,22 @@ function instalar() {
   asegurarActivadores_();
   console.log('Instalación lista. Libro: ' + ss.getUrl());
   return ss.getUrl();
+}
+
+/**
+ * Después de publicar una versión con columnas nuevas, las agrega a la hoja la primera vez
+ * que alguien usa la app (no hace falta volver a ejecutar instalar). Solo corre una vez por versión.
+ */
+function actualizarEsquema_() {
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty('ESQUEMA_VERSION') === APP.VERSION) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (props.getProperty('ESQUEMA_VERSION') === APP.VERSION) return;
+    Db.ensureSchema(ss_(), SCHEMA);
+    props.setProperty('ESQUEMA_VERSION', APP.VERSION);
+  } finally {
+    lock.releaseLock();
+  }
 }

@@ -34,6 +34,7 @@ function normalizarServicio_(d, original) {
     BASE: upper_(d.BASE, 40),
     ORIGEN: str_(d.ORIGEN, 200),
     OBSERVACIONES: txt_(d.OBSERVACIONES, 1500),
+    COMENTARIOS: txt_(d.COMENTARIOS, COMENTARIOS_MAX),
     KM: d.KM === '' || d.KM === undefined ? '' : num_(d.KM),
     GRUA_1: upper_(d.GRUA_1, 40),
     TECNICO_1: upper_(d.TECNICO_1, 60),

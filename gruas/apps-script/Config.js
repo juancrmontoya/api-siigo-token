@@ -5,7 +5,7 @@
 
 const APP = {
   NOMBRE: 'Servicios Grúas',
-  VERSION: '1.3.0-fase3',
+  VERSION: '1.4.0',
   ZONA_HORARIA: 'America/Bogota',
   SESION_HORAS: 6,            // máximo de CacheService; se renueva con cada uso
   MAX_INTENTOS_LOGIN: 5,
@@ -37,7 +37,7 @@ const SCHEMA = {
     'ID_SERVICIO', 'TIPO_REF', 'NUMERO_REF',
     'SERVICIO', 'FECHA', 'HORA', 'ASEGURADORA', 'COORDINADOR',
     'ASEGURADO', 'TELEFONO', 'PLACA', 'MARCA', 'LINEA', 'CLASE_VEHICULO', 'BASE',
-    'ORIGEN', 'DESTINO', 'OBSERVACIONES', 'COSTO_PROMEDIO', 'KM',
+    'ORIGEN', 'DESTINO', 'OBSERVACIONES', 'COMENTARIOS', 'COSTO_PROMEDIO', 'KM',
     'GRUA_1', 'TECNICO_1', 'KM_TEC_1', 'GRUA_2', 'TECNICO_2', 'KM_TEC_2',
     'ESTADO', 'CREADO_POR', 'CREADO_EN', 'MODIFICADO_POR', 'MODIFICADO_EN',
   ],

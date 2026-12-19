@@ -13,7 +13,7 @@ const FILTROS_LISTA = {
 };
 
 /** Filtros de texto (contiene, sin distinguir mayúsculas ni tildes). */
-const FILTROS_TEXTO = ['ID_SERVICIO', 'NUMERO_REF', 'PLACA', 'ASEGURADO', 'TELEFONO', 'MARCA', 'LINEA', 'COORDINADOR', 'ORIGEN', 'DESTINO', 'OBSERVACIONES'];
+const FILTROS_TEXTO = ['ID_SERVICIO', 'NUMERO_REF', 'PLACA', 'ASEGURADO', 'TELEFONO', 'MARCA', 'LINEA', 'COORDINADOR', 'ORIGEN', 'DESTINO', 'OBSERVACIONES', 'COMENTARIOS'];
 
 /** Texto comparable: mayúsculas y sin tildes. */
 function norm_(v) {

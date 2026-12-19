@@ -523,7 +523,7 @@ test('libro espejo: se crea, se comparte como lector y copia activos y anulados'
   assert.equal(sh.data.length - 1, filasMaestro.length);
   assert.equal(sh.data[0][0], 'ID SERVICIO');
   assert.equal(sh.data[0][2], 'EXPEDIENTE / M.E');
-  assert.equal(sh.data[0].length, 31);                       // todas las columnas
+  assert.equal(sh.data[0].length, 32);                       // todas las columnas (con COMENTARIOS)
   const iE = sh.data[0].indexOf('ESTADO');
   assert.ok(!sh.data.some(r => r[iE] === 'RETIRADA'));
   assert.equal(typeof sh.data[1][2], 'string');              // el expediente sigue como texto
@@ -577,6 +577,59 @@ test('respaldos: copia completa en su carpeta y conserva los últimos 8', () => 
   assert.ok(tabla('BITACORA').some(b => b.ACCION === 'RESPALDO' && b.USUARIO === 'sistema'));
   const st = api(tAdmin, 'estadoAutomatico', {});
   assert.ok(st.activadores.espejo && st.activadores.respaldo);
+});
+
+/* ---------------- Ajustes 1.4: comentarios, costo total, historial del operativo ---------------- */
+test('comentarios: se guardan al crear y se agregan después sin motivo, por cualquier usuario', () => {
+  const d = base(); d.COMENTARIOS = 'Cliente pide factura'; d.refs = [{ tipo: 'EXPEDIENTE', numero: 'COM-1', destino: 'X', costo: '100000' }, { tipo: 'M.E', numero: 'COM-2', destino: 'Y', costo: '50000' }];
+  const s = api(tOp, 'guardarServicio', d);
+  const filas = () => tabla('SERVICIOS').filter(f => f.ID_SERVICIO === s.id);
+  assert.ok(filas().every(f => f.COMENTARIOS === 'Cliente pide factura'));
+  // operador2 comenta un servicio de operador1 (no podría corregirlo)
+  propsStore.ESPEJO_PENDIENTE = '';
+  const r = api(tOp2, 'comentar', { id: s.id, texto: 'Se envió la factura' });
+  assert.ok(/^Cliente pide factura\n\d{2}\/\d{2}\/\d{4} \d{2}:\d{2} operador2: Se envió la factura$/.test(r.comentarios), r.comentarios);
+  api(tSup, 'comentar', { id: s.id, texto: 'Pagado' });
+  assert.ok(filas().every(f => f.COMENTARIOS.split('\n').length === 3 && /supervisor: Pagado$/.test(f.COMENTARIOS)));
+  assert.equal(propsStore.ESPEJO_PENDIENTE, '1');
+  throws(() => api(tOp, 'comentar', { id: s.id, texto: ' ' }), /Escribe el comentario/);
+  throws(() => api(tOp, 'comentar', { id: 'S-999999', texto: 'hola' }), /no existe/);
+  const b = tabla('BITACORA').filter(x => x.ACCION === 'COMENTAR' && x.ID_SERVICIO === s.id);
+  assert.equal(b.length, 2); assert.equal(b[0].USUARIO, 'operador2'); assert.equal(b[0].CAMPO, 'COMENTARIOS'); assert.equal(b[0].VALOR_NUEVO, 'Se envió la factura');
+  // buscable en consultas y editable en la corrección
+  assert.equal(api(tSup, 'consultar', { texto: { COMENTARIOS: 'factura' } }).filas.length, 2);
+  assert.equal(api(tSup, 'consultar', { q: 'pagado' }).filas[0].ID_SERVICIO, s.id);
+  const e = api(tOp, 'paraEditar', { id: s.id });
+  assert.ok(e.comun.COMENTARIOS.indexOf('Pagado') > 0);
+  // anulado: se puede comentar; costo total = suma de costos promedio (no se guarda aparte)
+  api(tSup, 'anular', { id: s.id, motivo: 'Prueba de anulación' });
+  api(tSup, 'comentar', { id: s.id, texto: 'Anulado por error' });
+  assert.ok(!('COSTO_TOTAL' in filas()[0]));
+});
+
+test('historial: el operativo ve el de sus servicios, no el de otros', () => {
+  const mio = tabla('SERVICIOS').find(f => f.CREADO_POR === 'operador1').ID_SERVICIO;
+  const ajeno = tabla('SERVICIOS').find(f => f.CREADO_POR === 'operador2').ID_SERVICIO;
+  assert.ok(api(tOp, 'bitacora', { id: mio }).every(b => b.ID_SERVICIO === mio));
+  assert.ok(api(tOp, 'bitacora', { id: mio }).length >= 1);
+  throws(() => api(tOp, 'bitacora', { id: ajeno }), /tú registraste/);
+  throws(() => api(tOp, 'bitacora', {}), /permiso/);
+  assert.ok(api(tSup, 'bitacora', { id: ajeno }).length >= 1);
+});
+
+test('al publicar una versión con columnas nuevas, la hoja se actualiza sola (sin instalar)', () => {
+  const sh = ctx.__mocks.spreadsheets[propsStore.DB_ID].getSheetByName('SERVICIOS');
+  const i = sh.data[0].indexOf('COMENTARIOS');
+  assert.ok(i > 0);
+  sh.data.forEach(r => r.splice(i, 1));                    // libro de una versión anterior
+  propsStore.ESQUEMA_VERSION = '1.3.0-fase3';
+  api(tSup, 'recientes', {});
+  assert.equal(propsStore.ESQUEMA_VERSION, run('APP.VERSION'));
+  assert.equal(sh.data[0][sh.data[0].length - 1], 'COMENTARIOS');
+  assert.equal(sh.data[0].filter(h => h === 'COMENTARIOS').length, 1);
+  const d = base(); d.COMENTARIOS = 'Después de actualizar'; d.refs = [{ tipo: 'EXPEDIENTE', numero: 'COM-3', destino: 'X' }];
+  const s = api(tOp, 'guardarServicio', d);
+  assert.equal(tabla('SERVICIOS').find(f => f.ID_SERVICIO === s.id).COMENTARIOS, 'Después de actualizar');
 });
 
 test('logout invalida la sesión', () => {

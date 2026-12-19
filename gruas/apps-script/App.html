@@ -18,7 +18,9 @@
   async function api(accion, datos, silencioso) {
     if (!silencioso) spin(true);
     try {
-      return await llamar('api', S.token, accion, datos || {});
+      const r = await llamar('api', S.token, accion, datos || {});
+      if (/^(guardarServicio|corregir|anular|reactivar|comentar)$/.test(accion)) S.datosCambiados = true;
+      return r;
     } catch (e) {
       const m = e.message.replace(/^Error:\s*/, '');
       if (m.indexOf('SESION_EXPIRADA') === 0) { salir('Tu sesión terminó. Ingresa de nuevo.'); throw new Error('SESION'); }
@@ -150,7 +152,13 @@
     $('#refs').appendChild(d);
     numerarRefs();
   }
+  function actualizarCostoTotal() {
+    const total = $$('#refs [data-k="costo"]').reduce((s, i) => s + (Number(i.value) || 0), 0);
+    $('#costoTotal').value = '$' + Math.round(total).toLocaleString('es-CO');
+  }
+  $('#refs').addEventListener('input', ev => { if (ev.target.dataset.k === 'costo') actualizarCostoTotal(); });
   function numerarRefs() {
+    actualizarCostoTotal();
     const n = {};
     $$('#refs .ref').forEach(r => {
       const t = r.dataset.tipo; n[t] = (n[t] || 0) + 1;
@@ -490,13 +498,13 @@
   const FILTROS_TEXTO = [
     ['NUMERO_REF', 'N.º expediente o M.E'], ['ID_SERVICIO', 'ID servicio (S-…)'], ['PLACA', 'Placa'], ['ASEGURADO', 'Asegurado'],
     ['TELEFONO', 'Teléfono'], ['MARCA', 'Marca'], ['LINEA', 'Línea'], ['COORDINADOR', 'Coordinador'], ['ORIGEN', 'Origen'],
-    ['DESTINO', 'Destino'], ['OBSERVACIONES', 'Observaciones'],
+    ['DESTINO', 'Destino'], ['OBSERVACIONES', 'Observaciones'], ['COMENTARIOS', 'Comentarios'],
   ];
   const TITULOS = {
     ID_SERVICIO: 'ID SERVICIO', TIPO_REF: 'TIPO REF', NUMERO_REF: 'EXPEDIENTE / M.E', SERVICIO: 'SERVICIO', FECHA: 'FECHA', HORA: 'HORA',
     ASEGURADORA: 'ASEGURADORA', COORDINADOR: 'COORDINADOR', ASEGURADO: 'ASEGURADO', TELEFONO: 'TELEFONO', PLACA: 'PLACA ASEGURADO',
     MARCA: 'MARCA VEHICULO', LINEA: 'LINEA VEHICULO', CLASE_VEHICULO: 'CLASE VEHICULO', BASE: 'BASE', ORIGEN: 'ORIGEN', DESTINO: 'DESTINO',
-    OBSERVACIONES: 'OBSERVACIONES', COSTO_PROMEDIO: 'COSTO PROMEDIO', KM: 'K.M', GRUA_1: 'GRUA 1', TECNICO_1: 'TECNICO 1', KM_TEC_1: 'KM TEC 1',
+    OBSERVACIONES: 'OBSERVACIONES', COMENTARIOS: 'COMENTARIOS', COSTO_PROMEDIO: 'COSTO PROMEDIO', KM: 'K.M', GRUA_1: 'GRUA 1', TECNICO_1: 'TECNICO 1', KM_TEC_1: 'KM TEC 1',
     GRUA_2: 'GRUA 2', TECNICO_2: 'TECNICO 2', KM_TEC_2: 'KM TEC 2', ESTADO: 'ESTADO', CREADO_POR: 'REGISTRADO POR', CREADO_EN: 'REGISTRADO EN',
     MODIFICADO_POR: 'MODIFICADO POR', MODIFICADO_EN: 'MODIFICADO EN',
   };
@@ -556,14 +564,23 @@
     const h = new Date(); let a = new Date(h), b = new Date(h);
     if (r === 'ayer') { a.setDate(h.getDate() - 1); b = new Date(a); }
     if (r === 'semana') a.setDate(h.getDate() - 6);
-    if (r === 'mes') a = new Date(h.getFullYear(), h.getMonth(), 1);
+    if (r === 'mes') { a = new Date(h.getFullYear(), h.getMonth(), 1); b = new Date(h.getFullYear(), h.getMonth() + 1, 0); }
     if (r === 'mesant') { a = new Date(h.getFullYear(), h.getMonth() - 1, 1); b = new Date(h.getFullYear(), h.getMonth(), 0); }
+    C.rapido = r; C.diaRango = hoy();
     if (r === 'todo') { $('#cDesde').value = ''; $('#cHasta').value = ''; return; }
     $('#cDesde').value = fechaISO(a); $('#cHasta').value = fechaISO(b);
   }
   $$('#cRapidos [data-r]').forEach(b => b.addEventListener('click', () => { rango(b.dataset.r); consultar(); }));
+  ['#cDesde', '#cHasta'].forEach(s => $(s).addEventListener('change', () => { C.rapido = null; }));
   function abrirConsultas() {
-    if (C.iniciada) return;
+    if (C.iniciada) {
+      // Si la app quedó abierta de un día para otro, el rango rápido se recalcula;
+      // si se registró o corrigió algo, la lista se vuelve a consultar.
+      const otroDia = C.rapido && C.diaRango !== hoy();
+      if (otroDia) rango(C.rapido);
+      if (otroDia || S.datosCambiados) consultar();
+      return;
+    }
     C.iniciada = true;
     rango('mes');
     pintarFiltros();
@@ -579,6 +596,7 @@
   $('#cTextos').addEventListener('keydown', e => { if (e.key === 'Enter') consultar(); });
 
   async function consultar() {
+    S.datosCambiados = false;
     const f = leerFiltros();
     if (f.desde && f.hasta && f.desde > f.hasta) return toast('La fecha "desde" es posterior a "hasta".');
     try {
@@ -621,6 +639,7 @@
     const anulado = !activas.length && filas.some(x => x.ESTADO === 'ANULADO');
     const estado = activas.length ? '' : anulado ? '<span class="pill off">ANULADO</span>' : '<span class="pill warn">RETIRADA</span>';
     const p = activas[0] || f;
+    const vigentes = activas.length ? activas : filas.filter(x => x.ESTADO === 'ANULADO');
     const editable = C.res.editables[f.ID_SERVICIO];
     const linea = p.LINEA && p.LINEA !== 'NO APLICA' ? ' ' + p.LINEA : '';
     return '<div class="srv' + (anulado ? ' anulado' : '') + '"><div class="cab"><b>' + esc(f.ID_SERVICIO) + ' · ' + esc(p.SERVICIO) + ' – ' + esc(p.CLASE_VEHICULO) + '</b>' +
@@ -628,11 +647,14 @@
       '<div class="muted" style="margin-top:4px">' + esc(p.ASEGURADO) + (p.TELEFONO ? ' · ' + esc(p.TELEFONO) : '') + (p.PLACA ? ' · ' + esc(p.PLACA) : '') +
       (p.MARCA ? ' · ' + esc(p.MARCA + linea) : '') + (p.GRUA_1 || p.TECNICO_1 ? ' · ' + esc([p.GRUA_1, p.TECNICO_1].filter(Boolean).join(' / ')) : '') + '</div>' +
       '<div class="refs">' + filas.map(x => '<div><span>' + esc(nombreRefCorto(x)) + (x.DESTINO ? ' → ' + esc(x.DESTINO) : '') +
-        (x.ESTADO === 'RETIRADA' && activas.length ? ' <span class="pill warn">RETIRADA</span>' : '') + '</span><span>' + (x.COSTO_PROMEDIO !== '' ? peso(x.COSTO_PROMEDIO) : '') + '</span></div>').join('') + '</div>' +
+        (x.ESTADO === 'RETIRADA' && activas.length ? ' <span class="pill warn">RETIRADA</span>' : '') + '</span><span>' + (x.COSTO_PROMEDIO !== '' ? peso(x.COSTO_PROMEDIO) : '') + '</span></div>').join('') +
+        (vigentes.length > 1 ? '<div><b style="flex:1">Costo total del servicio</b><b>' + peso(vigentes.reduce((s, x) => s + (Number(x.COSTO_PROMEDIO) || 0), 0)) + '</b></div>' : '') + '</div>' +
+      (p.COMENTARIOS ? '<div class="coment">' + esc(p.COMENTARIOS) + '</div>' : '') +
       '<div class="acc"><button class="btn sm" data-a="ticket" data-id="' + esc(f.ID_SERVICIO) + '">Ticket</button>' +
       (editable ? '<button class="btn sec sm" data-a="corregir" data-id="' + esc(f.ID_SERVICIO) + '">Corregir</button><button class="btn sec sm" data-a="anular" data-id="' + esc(f.ID_SERVICIO) + '">Anular</button>' : '') +
       (anulado && esJefe() ? '<button class="btn sec sm" data-a="reactivar" data-id="' + esc(f.ID_SERVICIO) + '">Reactivar</button>' : '') +
-      (esJefe() ? '<button class="btn sec sm" data-a="historial" data-id="' + esc(f.ID_SERVICIO) + '">Historial</button>' : '') + '</div></div>';
+      (vigentes.length ? '<button class="btn sec sm" data-a="comentar" data-id="' + esc(f.ID_SERVICIO) + '">Comentar</button>' : '') +
+      (esJefe() || f.CREADO_POR === S.user.usuario ? '<button class="btn sec sm" data-a="historial" data-id="' + esc(f.ID_SERVICIO) + '">Historial</button>' : '') + '</div></div>';
   }
 
   async function accionServicio(a, id) {
@@ -640,6 +662,14 @@
       if (a === 'ticket') return abrirTicket(await api('ticket', { id }));
       if (a === 'corregir') return entrarEdicion(id);
       if (a === 'historial') return verHistorial(id);
+      if (a === 'comentar') {
+        const texto = prompt('Comentario para ' + id + ':\n(queda con tu usuario, la fecha y la hora)');
+        if (texto === null) return;
+        if (texto.trim().length < 2) return toast('Escribe el comentario.');
+        await api('comentar', { id, texto });
+        toast('Comentario agregado a ' + id);
+        return consultar();
+      }
       if (a === 'anular' || a === 'reactivar') {
         const motivo = prompt((a === 'anular' ? 'Anular ' : 'Reactivar ') + id + '\n\nEscribe el motivo:');
         if (motivo === null) return;
@@ -664,7 +694,7 @@
   });
 
   /* ---------------- historial y bitácora ---------------- */
-  const ACC = { CREAR: 'Creó', CORREGIR: 'Corrigió', AGREGAR_FILA: 'Agregó fila', RETIRAR_FILA: 'Retiró fila', ANULAR: 'Anuló', REACTIVAR: 'Reactivó' };
+  const ACC = { CREAR: 'Creó', CORREGIR: 'Corrigió', AGREGAR_FILA: 'Agregó fila', RETIRAR_FILA: 'Retiró fila', ANULAR: 'Anuló', REACTIVAR: 'Reactivó', COMENTAR: 'Comentó' };
   function tablaBitacora(filas, conServicio) {
     if (!filas.length) return '<p class="muted">Sin registros.</p>';
     return '<div class="tbl-wrap"><table class="t small"><thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th>' + (conServicio ? '<th>Servicio</th>' : '') +

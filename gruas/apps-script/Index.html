@@ -70,13 +70,12 @@
           <div class="card">
             <h3>Servicio</h3>
             <div class="grid">
-              <div><label>Tipo de servicio <span class="req">*</span></label><select name="SERVICIO" data-lista="SERVICIO" required></select></div>
               <div><label>Aseguradora <span class="req">*</span></label><select name="ASEGURADORA" data-lista="ASEGURADORA" required></select></div>
+              <div><label>Tipo de servicio <span class="req">*</span></label><select name="SERVICIO" data-lista="SERVICIO" required></select></div>
               <div><label>Fecha <span class="req">*</span></label><input type="date" name="FECHA" required></div>
               <div><label>Hora <span class="req">*</span></label><input type="time" name="HORA" required></div>
               <div><label>Clase de vehículo <span class="req">*</span></label><select name="CLASE_VEHICULO" data-lista="CLASE_VEHICULO" required></select></div>
               <div><label>Base <span class="req">*</span></label><select name="BASE" data-lista="BASE" required></select></div>
-              <div class="full"><label>Coordinador</label><input name="COORDINADOR" class="up" maxlength="60"></div>
             </div>
           </div>
 
@@ -94,9 +93,6 @@
           <div class="card">
             <h3>Asegurado y vehículo</h3>
             <div class="grid">
-              <div class="full"><label>Asegurado <span class="req">*</span></label><input name="ASEGURADO" class="up" maxlength="80" required></div>
-              <div><label>Teléfono <span class="muted">(hasta 2, separados por guion)</span></label><input name="TELEFONO" type="tel" maxlength="25" placeholder="3001234567 - 3109876543"></div>
-              <div><label>Placa</label><input name="PLACA" class="up" maxlength="7" placeholder="ABC123"></div>
               <div>
                 <label>Marca</label>
                 <input name="MARCA" class="up" list="dlMarca" maxlength="40" placeholder="Busca o escribe">
@@ -108,6 +104,9 @@
                 <input name="LINEA" class="up" maxlength="40">
                 <label class="chk"><input type="checkbox" name="LINEA_NO_APLICA"> No aplica</label>
               </div>
+              <div><label>Placa</label><input name="PLACA" class="up" maxlength="7" placeholder="ABC123"></div>
+              <div><label>Asegurado <span class="req">*</span></label><input name="ASEGURADO" class="up" maxlength="80" required></div>
+              <div><label>Teléfono <span class="muted">(hasta 2, separados por guion)</span></label><input name="TELEFONO" type="tel" maxlength="25" placeholder="3001234567 - 3109876543"></div>
             </div>
           </div>
 
@@ -116,7 +115,14 @@
             <div class="grid">
               <div class="full"><label>Origen <span class="req">*</span></label><input name="ORIGEN" maxlength="200" placeholder="Calle 6 # 10A-22, Aguachica, Cesar"></div>
               <div><label>K.M</label><input name="KM" type="number" inputmode="decimal" min="0" step="any"></div>
+              <div><label>Costo total del servicio <span class="muted">(automático)</span></label><input id="costoTotal" readonly tabindex="-1" value="$0" class="calc"></div>
               <div class="full"><label>Observaciones</label><textarea name="OBSERVACIONES" maxlength="1500"></textarea></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="grid">
+              <div class="full"><label>Coordinador</label><input name="COORDINADOR" class="up" maxlength="60"></div>
             </div>
           </div>
 
@@ -131,6 +137,11 @@
               <div><label>Técnico 2</label><select name="TECNICO_2" data-lista="TECNICO" data-vacio="1"></select></div>
               <div><label>KM técnico 2</label><input name="KM_TEC_2" type="number" inputmode="decimal" min="0" step="any"></div>
             </div>
+          </div>
+
+          <div class="card">
+            <h3>Comentarios</h3>
+            <textarea name="COMENTARIOS" maxlength="5000" placeholder="Opcional. Normalmente se agregan después, desde Consultas con el botón Comentar."></textarea>
           </div>
           <div id="servMsg"></div>
         </form>
@@ -229,7 +240,7 @@
             <div><label>Usuario</label><select id="bUsuario"><option value="">Todos</option></select></div>
             <div><label>Acción</label><select id="bAccion">
               <option value="">Todas</option><option>CREAR</option><option>CORREGIR</option><option>AGREGAR_FILA</option><option>RETIRAR_FILA</option>
-              <option>ANULAR</option><option>REACTIVAR</option><option>INGRESO</option><option>CAMBIO_PIN</option>
+              <option>ANULAR</option><option>REACTIVAR</option><option>COMENTAR</option><option>INGRESO</option><option>CAMBIO_PIN</option>
               <option>USUARIO_CREAR</option><option>USUARIO_EDITAR</option><option>LISTA_AGREGAR</option><option>LISTA_EDITAR</option><option>CONFIG</option>
             </select></div>
             <div class="full"><label>Buscar</label><input id="bQ" placeholder="Servicio, expediente, valor, motivo…"></div>

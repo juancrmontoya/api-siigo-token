@@ -83,6 +83,22 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
   fila completa y Sheets podía convertir en número los expedientes, los teléfonos o la hora
   (por ejemplo, perder ceros a la izquierda). Ahora toda la fila se guarda protegida como texto.
 
+## Ajustes 1.4
+
+- **Nuevo orden del formulario:** Aseguradora y tipo de servicio → fecha y hora → clase de vehículo
+  y base → expedientes y M.E → marca, línea, placa, asegurado y teléfono → recorrido →
+  coordinador → técnicos → comentarios.
+- **Costo total del servicio:** se calcula solo con la suma de los costos promedio de los
+  expedientes y M.E. Se ve en el formulario y en las tarjetas de Consultas. No es una columna
+  aparte, para que no se sume dos veces.
+- **Comentarios:** campo opcional al final del formulario y columna COMENTARIOS en la hoja. Desde
+  Consultas, el botón **Comentar** agrega una línea con fecha, hora y usuario, sin borrar las
+  anteriores. Lo puede usar cualquier usuario, en cualquier momento y sin motivo, y queda en la
+  bitácora (acción COMENTAR).
+- **Historial para operativos:** cada operativo ve el historial de los servicios que registró.
+- **Consultas al día:** "Este mes" llega hasta el último día del mes. Si la app queda abierta de un
+  día para otro, o se registra o corrige algo, la lista se actualiza al volver a la pestaña.
+
 ## Hojas del libro (se crean solas)
 
 | Hoja | Contenido |
@@ -119,6 +135,11 @@ y PIN, roles y ticket PNG para WhatsApp. Usa Google Sheets como base de datos.
 7. En el celular, abre la URL en Chrome (Android) o Safari (iPhone) y usa
    *Agregar a pantalla de inicio* para tenerla como una app.
 
+**Para actualizar a la versión 1.4 (desde la fase 3):** reemplaza el contenido de `Config`, `Code`,
+`Servicios`, `Correcciones`, `Consultas`, `Automatico`, `Index`, `App` y `Styles`, y publica una
+nueva versión. No hace falta ejecutar `instalar()`: la columna COMENTARIOS se agrega sola la
+primera vez que alguien usa la app.
+
 **Si ya tenías instalada la fase 1 o 2:**
 1. Copia los archivos nuevos (`Dashboard.js`, `Automatico.js`, `Tablero.html` y, si vienes de la
    fase 1, `Consultas.js`, `Correcciones.js` y `Xlsx.html`) y reemplaza los demás.
@@ -150,7 +171,7 @@ Prueba el botón 1 en los celulares de los operadores. Si no funciona, el 2 es l
 node gruas/tests/simulador.js
 ```
 
-El simulador reemplaza Sheets, Cache, Lock, Properties, Drive y los activadores en memoria y ejecuta 31 pruebas:
+El simulador reemplaza Sheets, Cache, Lock, Properties, Drive y los activadores en memoria y ejecuta 34 pruebas:
 instalación, ingreso y bloqueo, PIN temporal, permisos por rol, guardado con varios expedientes
 y M.E, "No aplica", duplicados, validaciones, números con puntos de miles, protección contra
 fórmulas, ticket, recientes, administración de usuarios y listas, consultas con todos los
@@ -158,7 +179,7 @@ filtros y totales, corrección campo por campo con bitácora, retiro y alta de f
 valores de lista inactivos, ventana de 24 horas, anular/reactivar, bitácora, teléfono doble, dashboard
 (indicadores y periodo anterior), libro compartido (crear, cambiar correo, quitar acceso,
 sincronización solo con cambios), respaldos con límite de 8, que los textos no se conviertan en
-números al anular o reactivar, y cierre de sesión.
+números al anular o reactivar, comentarios, historial del operativo, columnas nuevas agregadas solas y cierre de sesión.
 
 ## Listas depuradas desde el Excel
 
